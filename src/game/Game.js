@@ -1,0 +1,731 @@
+import * as THREE from 'three';
+import {
+  EMOTES,
+  HOTBAR_KEYS,
+  MATERIALS,
+  PLACEABLES,
+  RECIPES,
+  SEED_GROW_MS,
+  SPAWN,
+  STORE_KEYS,
+  emptyStorage,
+  canAfford,
+  emptyHotbar,
+  emptyInventory,
+  payCost,
+  syncHotbar,
+} from './config.js';
+import { createFollowCamera } from './camera.js';
+import { Input } from './input.js';
+import { createPlayer } from './player.js';
+import { createWorld } from './world.js';
+import { createWildlife } from './animals.js';
+import { createGhost, createHighlight } from './meshes.js';
+import { clearSave, createNewSave, loadSave, writeSave } from './save.js';
+import { NetworkClient } from '../network/index.js';
+import { createHud } from '../ui/hud.js';
+
+const RESOURCE_LABELS = {
+  wood: 'Ramasser du bois',
+  stone: 'Ramasser une pierre',
+  fiber: 'Ramasser des fibres',
+  berries: 'Cueillir des baies',
+};
+
+const OBJECT_PROMPTS = {
+  chest: 'Ouvrir le coffre',
+  bench: 'S’asseoir',
+  campfire: 'Se réchauffer',
+  lamp: 'Allumer ou éteindre',
+  tent: 'Se reposer',
+  cabin: 'Se reposer',
+  dock: 'Pêcher',
+  feeder: 'Mettre des baies',
+  flowers: 'Sentir les fleurs',
+  fence: 'S’appuyer',
+};
+
+export class Game {
+  constructor(root) {
+    this.root = root;
+    this.network = new NetworkClient();
+    this.save = loadSave();
+    this.running = false;
+    this.craftOpen = false;
+    this.helpOpen = false;
+    this.selectedPlaceable = null;
+    this.ghost = null;
+    this.ghostRot = 0;
+    this.fishing = null;
+    this.chestOpen = null;
+    this.lastSave = 0;
+    this.clock = new THREE.Clock();
+  }
+
+  mount() {
+    this.hud = createHud(this.root, {
+      onPlay: (nickname, fresh) => this.start(nickname, fresh),
+      onToggleCraft: (force) => this.toggleCraft(force),
+      onToggleHelp: (open) => this.toggleHelp(open),
+      onCraft: (id) => this.craft(id),
+      onSelectPlaceable: (id) => this.selectPlaceable(id),
+      onEmote: (id) => this.playEmote(id),
+      onCloseChest: () => this.closeChest(),
+      onChestPut: (id) => this.moveChestItem(id, 1),
+      onChestTake: (id) => this.moveChestItem(id, -1),
+    });
+    this.hud.showTitle(this.save);
+    this.initRenderer();
+    window.addEventListener('resize', () => this.resize());
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.hud.canvas,
+      antialias: true,
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 160);
+    this.world = createWorld(this.scene);
+    this.player = createPlayer(this.scene, this.world);
+    this.follow = createFollowCamera(this.camera);
+    this.wildlife = createWildlife(this.scene, this.world);
+    this.highlight = createHighlight();
+    this.scene.add(this.highlight);
+    this.input = new Input(this.hud.canvas);
+    this.inventory = emptyInventory();
+    this.hotbar = emptyHotbar();
+    this.placed = [];
+    this.resize();
+  }
+
+  start(nickname, fresh) {
+    const cleanName = nickname || 'Lune';
+    if (fresh) {
+      clearSave();
+      this.save = createNewSave(cleanName);
+    } else if (this.save) {
+      this.save.nickname = cleanName;
+    } else {
+      this.save = createNewSave(cleanName);
+    }
+
+    this.network.startLocal(cleanName);
+    this.inventory = { ...emptyInventory(), ...this.save.inventory };
+    this.inventory.placeables = {
+      ...emptyInventory().placeables,
+      ...(this.save.inventory?.placeables || {}),
+    };
+    this.hotbar = syncHotbar(this.inventory.placeables, this.save.hotbar || emptyHotbar());
+    this.save.harvested = this.save.harvested || {};
+    this.world.applyHarvested(this.save.harvested);
+    this.rebuildPlaced(this.save.placed || []);
+    this.player.setPose(
+      this.save.player?.x ?? SPAWN.x,
+      this.save.player?.z ?? SPAWN.z,
+      this.save.player?.yaw ?? 0,
+    );
+    this.selectedPlaceable = null;
+    this.chestOpen = null;
+    this.hud.setChestOpen(false);
+    if (this.ghost) {
+      this.scene.remove(this.ghost);
+      this.ghost = null;
+    }
+    this.hud.showGame(cleanName);
+    this.refreshHud();
+    this.input.setEnabled(true);
+    this.input.setLookEnabled(true);
+    this.running = true;
+    this.input.lockPointer();
+    this.persist();
+  }
+
+  rebuildPlaced(list) {
+    this.world.placedGroup.clear();
+    this.world.removePlacedColliders();
+    this.placed = [];
+    for (const item of list) {
+      this.addPlaced(item, false);
+    }
+  }
+
+  visualType(item) {
+    if (item.type === 'seeds' && item.grown) return 'flowers';
+    return item.type;
+  }
+
+  makeSolidMesh(type) {
+    const mesh = createGhost(type);
+    mesh.traverse((child) => {
+      if (child.isMesh) {
+        child.material.transparent = false;
+        child.material.opacity = 1;
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+    return mesh;
+  }
+
+  addPlaced(item, withCollider = true) {
+    if (item.type === 'seeds') {
+      if (!item.growAt && item.grown !== false) item.grown = true;
+      else if (item.growAt && Date.now() >= item.growAt) item.grown = true;
+    }
+    const placedMesh = this.makeSolidMesh(this.visualType(item));
+    placedMesh.position.set(item.x, this.world.heightAt(item.x, item.z), item.z);
+    placedMesh.rotation.y = item.rot || 0;
+    this.world.placedGroup.add(placedMesh);
+    const placed = { ...item, mesh: placedMesh };
+    if (placed.type === 'chest') placed.storage = { ...emptyStorage(), ...(placed.storage || {}) };
+    if (placed.type === 'lamp' && placed.lit !== false) placed.lit = true;
+    if (placed.type === 'feeder') placed.bait = placed.bait || 0;
+    this.applyLamp(placed);
+    this.placed.push(placed);
+    this.world.addPlacedCollider(placed);
+  }
+
+  applyLamp(placed) {
+    if (placed.type !== 'lamp' || !placed.mesh) return;
+    const on = placed.lit !== false;
+    placed.mesh.traverse((child) => {
+      if (child.isPointLight) child.intensity = on ? 1.1 : 0;
+      if (child.isMesh && child.material && child.material.emissive) {
+        child.material.emissiveIntensity = on ? 0.9 : 0.05;
+      }
+    });
+  }
+
+  setChestLid(placed, open) {
+    const lid = placed?.mesh?.getObjectByName('lid');
+    if (!lid) return;
+    lid.rotation.x = open ? -0.9 : 0;
+    lid.position.y = open ? 0.62 : 0.52;
+    lid.position.z = open ? -0.16 : 0;
+  }
+
+  growSeeds() {
+    const now = Date.now();
+    let grew = false;
+    for (const item of this.placed) {
+      if (item.type !== 'seeds' || item.grown || !item.growAt || now < item.growAt) continue;
+      item.grown = true;
+      this.world.placedGroup.remove(item.mesh);
+      item.mesh = this.makeSolidMesh('flowers');
+      item.mesh.position.set(item.x, this.world.heightAt(item.x, item.z), item.z);
+      item.mesh.rotation.y = item.rot || 0;
+      this.world.placedGroup.add(item.mesh);
+      grew = true;
+    }
+    if (grew) {
+      this.hud.toast('Les graines ont poussé !');
+      this.persist();
+    }
+  }
+
+  resize() {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  toggleCraft(force) {
+    if (!this.running) return;
+    this.craftOpen = typeof force === 'boolean' ? force : !this.craftOpen;
+    if (this.craftOpen) {
+      this.helpOpen = false;
+      this.closeChest();
+    }
+    this.hud.setCraftOpen(this.craftOpen, this.inventory);
+    this.hud.setHelpOpen(this.helpOpen);
+    this.syncMenuInput();
+  }
+
+  toggleHelp(open) {
+    this.helpOpen = open;
+    if (open) {
+      this.craftOpen = false;
+      this.closeChest();
+    }
+    this.hud.setHelpOpen(open);
+    this.hud.setCraftOpen(this.craftOpen, this.inventory);
+    this.syncMenuInput();
+  }
+
+  syncMenuInput() {
+    this.input.setEnabled(this.running);
+    this.input.setLookEnabled(this.running && !this.craftOpen && !this.helpOpen && !this.chestOpen);
+    if (this.craftOpen || this.helpOpen || this.chestOpen) {
+      this.input.clearKeys();
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (this.running) {
+      this.input.lockPointer();
+    }
+  }
+
+  refreshHud() {
+    this.hotbar = syncHotbar(this.inventory.placeables, this.hotbar);
+    this.hud.renderInventory(this.inventory, this.selectedPlaceable, this.hotbar);
+  }
+
+  craft(id) {
+    const recipe = RECIPES.find((item) => item.id === id);
+    if (!recipe || !canAfford(this.inventory, recipe.cost)) return;
+    payCost(this.inventory, recipe.cost);
+    this.inventory.placeables[id] += 1;
+    this.refreshHud();
+    this.hud.renderRecipes(this.inventory);
+    const slot = this.hotbar.indexOf(id) + 1;
+    this.hud.toast(
+      slot > 0
+        ? `${recipe.name} fabriqué ! Appuie sur ${slot} pour le poser.`
+        : `${recipe.name} fabriqué ! Clique dessus dans ton sac pour le poser.`,
+    );
+    this.persist();
+  }
+
+  selectPlaceable(id) {
+    if (this.selectedPlaceable === id) {
+      this.cancelPlacement();
+      return;
+    }
+    if (!this.inventory.placeables[id]) return;
+    this.selectedPlaceable = id;
+    this.ghostRot = this.player.state.yaw;
+    if (this.ghost) this.scene.remove(this.ghost);
+    this.ghost = createGhost(id);
+    this.scene.add(this.ghost);
+    this.refreshHud();
+    this.hud.toast('R pour tourner, E pour poser, Échap pour annuler.');
+  }
+
+  cancelPlacement() {
+    this.selectedPlaceable = null;
+    if (this.ghost) {
+      this.scene.remove(this.ghost);
+      this.ghost = null;
+    }
+    this.refreshHud();
+  }
+
+  selectHotbarSlot(index) {
+    const id = this.hotbar[index];
+    if (!id) {
+      this.hud.toast(`La case ${index + 1} est vide. Fabrique d’abord un objet.`);
+      return;
+    }
+    this.selectPlaceable(id);
+  }
+
+  playEmote(id) {
+    const emote = EMOTES.find((item) => item.id === id);
+    if (!emote || !this.running) return;
+    if (emote.id === 'sit') this.player.state.sitting = !this.player.state.sitting;
+    else this.player.showEmote(emote.icon);
+  }
+
+  nearestPlaced() {
+    let best = null;
+    let bestDist = 2.3;
+    for (const item of this.placed) {
+      if (!OBJECT_PROMPTS[item.type] && item.type !== 'seeds') continue;
+      const dist = Math.hypot(item.x - this.player.state.x, item.z - this.player.state.z);
+      if (dist < bestDist) {
+        best = item;
+        bestDist = dist;
+      }
+    }
+    return best ? { item: best, dist: bestDist } : null;
+  }
+
+  nearestResource() {
+    let best = null;
+    let bestDist = 2.7;
+    for (const resource of this.world.resources) {
+      if (!resource.available) continue;
+      const dist = Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z);
+      if (dist < bestDist) {
+        best = resource;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  hideBlockingTrees() {
+    const cam = this.camera.position;
+    const headX = this.player.mesh.position.x;
+    const headY = this.player.mesh.position.y + 1.05;
+    const headZ = this.player.mesh.position.z;
+    const dx = headX - cam.x;
+    const dy = headY - cam.y;
+    const dz = headZ - cam.z;
+    const lengthSq = dx * dx + dy * dy + dz * dz || 1;
+    for (const resource of this.world.resources) {
+      if (resource.kind !== 'wood' || !resource.available) continue;
+      const crownY = resource.mesh.position.y + 1.9;
+      const t = Math.max(0, Math.min(1, ((resource.x - cam.x) * dx + (crownY - cam.y) * dy + (resource.z - cam.z) * dz) / lengthSq));
+      const px = cam.x + dx * t;
+      const py = cam.y + dy * t;
+      const pz = cam.z + dz * t;
+      const blocked = t > 0.08 && t < 0.96 && Math.hypot(px - resource.x, py - crownY, pz - resource.z) < 1.45;
+      resource.mesh.visible = !blocked;
+    }
+  }
+
+  canReachGround() {
+    return this.player.state.y <= 0.72;
+  }
+
+  currentTarget() {
+    if (this.selectedPlaceable) return { type: 'place' };
+    if (!this.canReachGround()) return null;
+    const animal = this.wildlife.nearest(this.player.state.x, this.player.state.z);
+    const resource = this.nearestResource();
+    const placed = this.nearestPlaced();
+    const pondDist = this.world.pondDistance(this.player.state.x, this.player.state.z);
+    const nearPond = pondDist < 8.1 && pondDist > 5.6;
+    const resourceDist = resource
+      ? Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z)
+      : Infinity;
+    if (placed && placed.dist <= resourceDist) return { type: 'object', item: placed.item };
+    if (resource) return { type: 'resource', resource };
+    if (animal) return { type: 'animal', animal };
+    if (nearPond) return { type: 'pond' };
+    return null;
+  }
+
+  openChest(item) {
+    this.chestOpen = item;
+    this.craftOpen = false;
+    this.helpOpen = false;
+    this.hud.setCraftOpen(false, this.inventory);
+    this.hud.setHelpOpen(false);
+    this.setChestLid(item, true);
+    this.hud.setChestOpen(true, this.inventory, item.storage);
+    this.syncMenuInput();
+  }
+
+  closeChest() {
+    if (!this.chestOpen) {
+      this.hud?.setChestOpen(false);
+      return;
+    }
+    this.setChestLid(this.chestOpen, false);
+    this.chestOpen = null;
+    this.hud.setChestOpen(false);
+    this.syncMenuInput();
+  }
+
+  moveChestItem(id, direction) {
+    const chest = this.chestOpen;
+    if (!chest || !STORE_KEYS.includes(id)) return;
+    chest.storage = { ...emptyStorage(), ...(chest.storage || {}) };
+    if (direction > 0) {
+      if ((this.inventory[id] || 0) <= 0) return;
+      this.inventory[id] -= 1;
+      chest.storage[id] += 1;
+    } else {
+      if ((chest.storage[id] || 0) <= 0) return;
+      chest.storage[id] -= 1;
+      this.inventory[id] += 1;
+    }
+    this.refreshHud();
+    this.hud.setChestOpen(true, this.inventory, chest.storage);
+    this.persist();
+  }
+
+  usePlaced(item) {
+    if (item.type === 'chest') {
+      this.openChest(item);
+      return;
+    }
+    if (item.type === 'bench' || item.type === 'fence') {
+      this.player.state.sitting = true;
+      this.hud.toast(item.type === 'bench' ? 'Tu t’assois sur le banc.' : 'Tu t’appuies sur la barrière.');
+      return;
+    }
+    if (item.type === 'campfire') {
+      if (this.inventory.fish > 0) {
+        this.inventory.fish -= 1;
+        this.player.state.sitting = true;
+        this.hud.toast('Tu fais griller un poisson. Miam !');
+        this.refreshHud();
+        this.persist();
+      } else {
+        this.player.state.sitting = true;
+        this.hud.toast('Le feu te réchauffe.');
+      }
+      return;
+    }
+    if (item.type === 'lamp') {
+      item.lit = item.lit === false;
+      this.applyLamp(item);
+      this.hud.toast(item.lit ? 'La lampe est allumée.' : 'La lampe est éteinte.');
+      this.persist();
+      return;
+    }
+    if (item.type === 'tent' || item.type === 'cabin') {
+      this.player.state.sitting = true;
+      this.hud.toast(item.type === 'cabin' ? 'Tu te reposes dans la cabane.' : 'Tu te reposes sous la tente.');
+      return;
+    }
+    if (item.type === 'dock') {
+      this.startFishing();
+      return;
+    }
+    if (item.type === 'feeder') {
+      if (this.inventory.berries <= 0) {
+        this.hud.toast('Il te faut des baies pour la mangeoire.');
+        return;
+      }
+      this.inventory.berries -= 1;
+      item.bait = (item.bait || 0) + 1;
+      this.hud.toast('Les animaux vont venir manger.');
+      this.refreshHud();
+      this.persist();
+      return;
+    }
+    if (item.type === 'flowers') {
+      this.hud.toast('Les fleurs sentent bon.');
+    }
+  }
+
+  interact() {
+    if (this.fishing) {
+      this.tryCatchFish();
+      return;
+    }
+    if (this.selectedPlaceable) {
+      this.tryPlace();
+      return;
+    }
+    const target = this.currentTarget();
+    if (!target) return;
+    if (target.type === 'object') {
+      this.usePlaced(target.item);
+      return;
+    }
+    if (target.type === 'resource') {
+      const { resource } = target;
+      this.world.harvest(resource);
+      this.inventory[resource.kind] += 1;
+      this.save.harvested[resource.id] = resource.respawnAt;
+      this.hud.toast(`+1 ${MATERIALS[resource.kind].name.toLowerCase()}`);
+      this.refreshHud();
+      this.persist();
+      return;
+    }
+    if (target.type === 'animal') {
+      if (this.inventory.berries <= 0) {
+        this.hud.toast('Il te faut des baies pour nourrir cet animal.');
+        return;
+      }
+      this.inventory.berries -= 1;
+      this.wildlife.feed(target.animal);
+      this.hud.toast('Miam ! L’animal a l’air content.');
+      this.refreshHud();
+      this.persist();
+      return;
+    }
+    if (target.type === 'pond') this.startFishing();
+  }
+
+  startFishing() {
+    this.fishing = {
+      phase: 'wait',
+      biteAt: performance.now() + 1400 + Math.random() * 1800,
+      biteUntil: 0,
+    };
+    this.hud.setFish('Chut... ça va mordre.');
+  }
+
+  tryCatchFish() {
+    if (!this.fishing) return;
+    if (this.fishing.phase === 'bite') {
+      this.inventory.fish += 1;
+      this.hud.toast('Tu as attrapé un poisson !');
+      this.refreshHud();
+      this.persist();
+    } else {
+      this.hud.toast('Trop tôt... le poisson est parti.');
+    }
+    this.fishing = null;
+    this.hud.setFish('');
+  }
+
+  updateFishing(now) {
+    if (!this.fishing) return;
+    if (this.fishing.phase === 'wait' && now >= this.fishing.biteAt) {
+      this.fishing.phase = 'bite';
+      this.fishing.biteUntil = now + 900;
+      this.hud.setFish('Ça mord ! Appuie sur E');
+    } else if (this.fishing.phase === 'bite' && now >= this.fishing.biteUntil) {
+      this.fishing = null;
+      this.hud.setFish('');
+      this.hud.toast('Le poisson s’est échappé.');
+    }
+  }
+
+  placementPose() {
+    const dist = 2.4;
+    const x = this.player.state.x + Math.sin(this.player.state.yaw) * dist;
+    const z = this.player.state.z + Math.cos(this.player.state.yaw) * dist;
+    return { x, z };
+  }
+
+  tryPlace() {
+    const type = this.selectedPlaceable;
+    const pose = this.placementPose();
+    const radius = PLACEABLES[type].radius;
+    const nearPond = this.world.pondDistance(pose.x, pose.z) < 8.4;
+    const allowed = type === 'dock' ? nearPond || this.world.canPlace(pose.x, pose.z, radius) : this.world.canPlace(pose.x, pose.z, radius);
+    if (!allowed) {
+      this.hud.toast('On ne peut pas poser ça ici.');
+      return;
+    }
+    const item = {
+      id: `${type}-${Date.now()}`,
+      type,
+      x: pose.x,
+      z: pose.z,
+      rot: this.ghostRot,
+      radius,
+    };
+    if (type === 'seeds') {
+      item.grown = false;
+      item.growAt = Date.now() + SEED_GROW_MS;
+    }
+    this.inventory.placeables[type] -= 1;
+    this.addPlaced(item);
+    if (this.inventory.placeables[type] <= 0) this.cancelPlacement();
+    else this.refreshHud();
+    this.hud.toast(type === 'seeds' ? 'Graines plantées. Elles vont pousser.' : `${PLACEABLES[type].name} posé.`);
+    this.persist();
+  }
+
+  updateGhost() {
+    if (!this.ghost || !this.selectedPlaceable) return;
+    const pose = this.placementPose();
+    this.ghost.position.set(pose.x, this.world.heightAt(pose.x, pose.z), pose.z);
+    this.ghost.rotation.y = this.ghostRot;
+  }
+
+  persist() {
+    if (!this.running || !this.save) return;
+    this.save.nickname = this.network.nickname;
+    this.save.player = {
+      x: this.player.state.x,
+      z: this.player.state.z,
+      yaw: this.player.state.yaw,
+    };
+    this.save.inventory = this.inventory;
+    this.save.hotbar = this.hotbar;
+    this.save.placed = this.placed.map(({ id, type, x, z, rot, radius, grown, growAt, storage, lit, bait }) => ({
+      id,
+      type,
+      x,
+      z,
+      rot,
+      radius,
+      grown,
+      growAt,
+      storage,
+      lit,
+      bait,
+    }));
+    this.save.harvested = Object.fromEntries(
+      this.world.resources.filter((resource) => resource.respawnAt).map((resource) => [resource.id, resource.respawnAt]),
+    );
+    writeSave(this.save);
+    this.lastSave = performance.now();
+  }
+
+  frame() {
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const time = this.clock.elapsedTime;
+    this.world.update(time);
+    this.wildlife.update(dt, time, this.placed.filter((item) => item.type === 'feeder' && item.bait > 0));
+    if (this.running) this.growSeeds();
+
+    if (this.running) {
+      if (this.input.pressed('KeyC')) this.toggleCraft();
+      if (this.input.pressed('Escape')) {
+        if (this.craftOpen) this.toggleCraft(false);
+        else if (this.helpOpen) this.toggleHelp(false);
+        else if (this.chestOpen) this.closeChest();
+        else if (this.selectedPlaceable) this.cancelPlacement();
+        else if (this.fishing) {
+          this.fishing = null;
+          this.hud.setFish('');
+        }
+      }
+      const menuOpen = this.craftOpen || this.helpOpen || this.chestOpen;
+      if (!menuOpen) {
+        this.player.update(dt, this.input, this.follow.state.yaw);
+        const mouse = this.input.consumeMouse();
+        this.follow.update(this.player, mouse);
+        this.hideBlockingTrees();
+        this.wildlife.blockPlayer(this.player.state);
+        this.player.mesh.position.x = this.player.state.x;
+        this.player.mesh.position.z = this.player.state.z;
+        HOTBAR_KEYS.forEach((code, index) => {
+          if (this.input.pressed(code)) this.selectHotbarSlot(index);
+        });
+        if (this.input.pressed('KeyR') && this.selectedPlaceable) this.ghostRot += Math.PI / 4;
+        if (this.input.pressed('KeyE')) this.interact();
+      } else {
+        this.follow.update(this.player, { x: 0, y: 0 });
+        this.hideBlockingTrees();
+      }
+
+      this.updateGhost();
+      this.updateFishing(performance.now());
+
+      const target = this.currentTarget();
+      if (this.selectedPlaceable) {
+        this.hud.setPrompt(`Poser ${PLACEABLES[this.selectedPlaceable].name} · R tourner · E poser`);
+        this.highlight.visible = false;
+      } else if (this.fishing) {
+        this.hud.setPrompt('Pêche en cours');
+        this.highlight.visible = false;
+      } else if (target?.type === 'object') {
+        const label = target.item.type === 'campfire' && this.inventory.fish > 0
+          ? 'Faire griller un poisson'
+          : OBJECT_PROMPTS[target.item.type];
+        this.hud.setPrompt(`E · ${label}`);
+        this.highlight.position.set(target.item.x, this.world.heightAt(target.item.x, target.item.z) + 0.05, target.item.z);
+        this.highlight.visible = true;
+      } else if (target?.type === 'resource') {
+        this.hud.setPrompt(`E · ${RESOURCE_LABELS[target.resource.kind]}`);
+        this.highlight.position.set(target.resource.x, this.world.heightAt(target.resource.x, target.resource.z) + 0.05, target.resource.z);
+        this.highlight.visible = true;
+      } else if (target?.type === 'animal') {
+        this.hud.setPrompt('E · Donner des baies');
+        this.highlight.position.set(target.animal.x, this.world.heightAt(target.animal.x, target.animal.z) + 0.05, target.animal.z);
+        this.highlight.visible = true;
+      } else if (target?.type === 'pond') {
+        this.hud.setPrompt('E · Pêcher');
+        this.highlight.visible = false;
+      } else {
+        this.hud.setPrompt('');
+        this.highlight.visible = false;
+      }
+
+      if (performance.now() - this.lastSave > 4000) this.persist();
+      this.hud.setReticle(this.input.canLook());
+    } else {
+      this.follow.update(this.player, { x: 0, y: 0 });
+      this.hud.setReticle(false);
+    }
+
+    this.input.endFrame();
+    this.renderer.render(this.scene, this.camera);
+  }
+}
