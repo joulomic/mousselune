@@ -46,7 +46,8 @@ export function createPlayer(scene, world) {
     if (axis.moving) state.sitting = false;
 
     if (!state.sitting && axis.moving) {
-      const speed = input.down('ShiftLeft') || input.down('ShiftRight') ? 7.2 : 5.1;
+      const inWater = world.pondDistance(state.x, state.z) < 6.05 && !world.onDock(state.x, state.z);
+      const speed = inWater ? 3.3 : input.down('ShiftLeft') || input.down('ShiftRight') ? 7.2 : 5.1;
       const sin = Math.sin(cameraYaw);
       const cos = Math.cos(cameraYaw);
       const dx = axis.x * cos + axis.z * sin;
@@ -66,8 +67,10 @@ export function createPlayer(scene, world) {
 
     const support = world.supportHeight(state.x, state.z, 0.38, state.y, state.grounded ? 0.42 : 0.22);
     if (state.grounded) {
-      if (support > state.y + 0.42) state.grounded = false;
-      else if (state.y > support + 0.08) state.grounded = false;
+      if (support > state.y + 0.42) {
+        if (support <= state.y + 0.9) state.y = support;
+        else state.grounded = false;
+      } else if (state.y > support + 0.08) state.grounded = false;
       else state.y = support;
     }
 

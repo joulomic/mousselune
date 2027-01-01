@@ -11,8 +11,8 @@ const KINDS = [
 
 function safeSpot(rng, world) {
   for (let i = 0; i < 20; i += 1) {
-    const x = randRange(rng, -26, 26);
-    const z = randRange(rng, -26, 26);
+    const x = randRange(rng, -36, 36);
+    const z = randRange(rng, -36, 36);
     if (world.pondDistance(x, z) > POND.radius + 2 && Math.hypot(x, z) > 4) {
       return { x, z };
     }

@@ -34,6 +34,7 @@ export class Input {
     this.justPressed = new Set();
     this.mouseDX = 0;
     this.mouseDY = 0;
+    this.clicked = false;
     this.pointerLocked = false;
     this.enabled = false;
     this.lookEnabled = false;
@@ -100,8 +101,10 @@ export class Input {
       this.syncCursor();
     };
     this.onCanvasPointerDown = () => {
+      const alreadyLooking = this.canLook();
       this.resumeLook();
       this.lockPointer();
+      if (alreadyLooking) this.clicked = true;
     };
 
     window.addEventListener('keydown', this.onKeyDown);
@@ -121,6 +124,7 @@ export class Input {
     this.justPressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
+    this.clicked = false;
   }
 
   canLook() {
@@ -198,8 +202,15 @@ export class Input {
     return delta;
   }
 
+  consumeClick() {
+    const clicked = this.clicked;
+    this.clicked = false;
+    return clicked;
+  }
+
   endFrame() {
     this.justPressed.clear();
+    this.clicked = false;
   }
 
   dispose() {

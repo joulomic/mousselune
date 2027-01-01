@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { PLACEABLES, POND, RESPAWN_MS, SPAWN, WORLD_SEED, WORLD_SIZE } from './config.js';
+import { CABIN, CLEARING_RADIUS, DOCK_DECK, FOREST_CORE, PLACEABLES, POND, RESPAWN_MS, SPAWN, WATER_Y, WORLD_SEED, WORLD_SIZE } from './config.js';
 import { mulberry32, randRange } from './rng.js';
 import {
   createBush,
   createFireflies,
   createGround,
   createMoon,
+  createSun,
+  createGiantTree,
   createRock,
   createSky,
   createStump,
@@ -22,30 +24,39 @@ function inPond(x, z, pad = 1.4) {
   return Math.hypot(x - POND.x, z - POND.z) < POND.radius + pad;
 }
 
+function inClearing(x, z, pad = 0) {
+  return Math.hypot(x - SPAWN.x, z - SPAWN.z) < CLEARING_RADIUS + pad;
+}
+
 export function createWorld(scene) {
   const rng = mulberry32(WORLD_SEED);
   const root = new THREE.Group();
   scene.add(root);
 
-  scene.background = new THREE.Color(0x7f96b0);
-  scene.fog = new THREE.Fog(0x8ea3b4, 28, 78);
+  scene.background = new THREE.Color(0x8eb4d4);
+  scene.fog = new THREE.Fog(0x9eb8c8, 34, 108);
 
-  root.add(createSky(), createMoon(), createGround(), createWater());
+  const sky = createSky();
+  const moonMesh = createMoon();
+  const sunMesh = createSun();
+  root.add(sky, moonMesh, sunMesh, createGround(), createWater());
 
-  const hemi = new THREE.HemisphereLight(0xc5d6ea, 0x3d5a38, 0.95);
-  const moon = new THREE.DirectionalLight(0xdde7ff, 1.05);
-  moon.position.set(-18, 24, -12);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.camera.near = 2;
-  moon.shadow.camera.far = 90;
-  moon.shadow.camera.left = -42;
-  moon.shadow.camera.right = 42;
-  moon.shadow.camera.top = 42;
-  moon.shadow.camera.bottom = -42;
-  const warm = new THREE.DirectionalLight(0xffc98a, 0.28);
+  const hemi = new THREE.HemisphereLight(0xd7e6f5, 0x4d6a40, 1.12);
+  const sunLight = new THREE.DirectionalLight(0xfff1c8, 1.15);
+  sunLight.position.set(22, 28, 14);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 120;
+  sunLight.shadow.camera.left = -56;
+  sunLight.shadow.camera.right = 56;
+  sunLight.shadow.camera.top = 56;
+  sunLight.shadow.camera.bottom = -56;
+  const moonLight = new THREE.DirectionalLight(0xdde7ff, 0.18);
+  moonLight.position.set(-18, 24, -12);
+  const warm = new THREE.DirectionalLight(0xffc98a, 0.22);
   warm.position.set(12, 10, 16);
-  scene.add(hemi, moon, warm);
+  scene.add(hemi, sunLight, moonLight, warm);
 
   const fireflies = createFireflies();
   root.add(fireflies);
@@ -81,6 +92,8 @@ export function createWorld(scene) {
       available: true,
       respawnAt: 0,
     };
+    resource.harvestable = kind !== 'ancient';
+    resource.sheltered = false;
     if (kind === 'wood') {
       const stump = createStump();
       stump.position.copy(mesh.position);
@@ -97,6 +110,11 @@ export function createWorld(scene) {
   function refreshCollider(resource) {
     const collider = colliders.find((item) => item.resourceId === resource.id);
     if (!collider) return;
+    if (resource.kind === 'ancient') {
+      collider.height = 4.4;
+      collider.jumpable = false;
+      return;
+    }
     if (resource.kind === 'wood') {
       collider.height = resource.available ? 2.4 : 0.4;
       collider.jumpable = !resource.available;
@@ -117,16 +135,16 @@ export function createWorld(scene) {
     let x = 0;
     let z = 0;
     for (let tries = 0; tries < 30; tries += 1) {
-      x = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
-      z = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+      x = randRange(rng, -FOREST_CORE / 2 + 4, FOREST_CORE / 2 - 4);
+      z = randRange(rng, -FOREST_CORE / 2 + 4, FOREST_CORE / 2 - 4);
       if (!inPond(x, z) && farFrom(x, z, occupied, 3.1) && Math.hypot(x, z - SPAWN.z) > 5) break;
     }
     addResource('wood', x, z, createTree(0.95 + rng() * 0.25), 0.55);
   }
 
   for (let i = 0; i < 28; i += 1) {
-    const x = randRange(rng, -WORLD_SIZE / 2 + 3, WORLD_SIZE / 2 - 3);
-    const z = randRange(rng, -WORLD_SIZE / 2 + 3, WORLD_SIZE / 2 - 3);
+    const x = randRange(rng, -FOREST_CORE / 2 + 3, FOREST_CORE / 2 - 3);
+    const z = randRange(rng, -FOREST_CORE / 2 + 3, FOREST_CORE / 2 - 3);
     if (inPond(x, z) || !farFrom(x, z, occupied, 2.2) || Math.hypot(x, z - SPAWN.z) < 4.5) continue;
     const scale = 1.05 + rng() * 0.45;
     addResource('wood', x, z, createTree(scale), 0.28 + scale * 0.22);
@@ -154,11 +172,67 @@ export function createWorld(scene) {
     addResource('berries', x, z, createBush(true), 0.58);
   }
 
+  const placeOuter = (count, gap, spawn) => {
+    const edge = FOREST_CORE / 2 - 1;
+    for (let i = 0; i < count; i += 1) {
+      let placed = false;
+      for (let tries = 0; tries < 40; tries += 1) {
+        const x = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+        const z = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+        if (Math.max(Math.abs(x), Math.abs(z)) < edge) continue;
+        if (inPond(x, z) || !farFrom(x, z, occupied, gap)) continue;
+        spawn(x, z);
+        placed = true;
+        break;
+      }
+      if (!placed) continue;
+    }
+  };
+
+  placeOuter(40, 2.15, (x, z) => {
+    const scale = 0.95 + rng() * 0.4;
+    addResource('wood', x, z, createTree(scale), 0.28 + scale * 0.22);
+  });
+  placeOuter(10, 2.1, (x, z) => {
+    const rockScale = 0.85 + rng() * 0.4;
+    addResource('stone', x, z, createRock(rockScale), 0.42 * rockScale);
+  });
+  placeOuter(10, 2.1, (x, z) => addResource('fiber', x, z, createBush(false), 0.58));
+  placeOuter(8, 2.2, (x, z) => addResource('berries', x, z, createBush(true), 0.58));
+
+  const placeForest = (count, gap, spawn, extraCheck) => {
+    for (let i = 0; i < count; i += 1) {
+      for (let tries = 0; tries < 50; tries += 1) {
+        const x = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+        const z = randRange(rng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+        if (inPond(x, z) || inClearing(x, z) || !farFrom(x, z, occupied, gap)) continue;
+        if (extraCheck && !extraCheck(x, z)) continue;
+        spawn(x, z);
+        break;
+      }
+    }
+  };
+
+  placeForest(10, 5.4, (x, z) => {
+    const scale = 0.92 + rng() * 0.18;
+    addResource('ancient', x, z, createGiantTree(scale), 0.78 * scale);
+  });
+  placeForest(62, 1.85, (x, z) => {
+    const scale = 0.92 + rng() * 0.42;
+    addResource('wood', x, z, createTree(scale), 0.28 + scale * 0.22);
+  });
+
   const placedGroup = new THREE.Group();
   root.add(placedGroup);
 
   function setHarvested(resource, harvested) {
     resource.available = !harvested;
+    if (resource.sheltered) {
+      resource.mesh.visible = false;
+      if (resource.stump) resource.stump.visible = false;
+      refreshCollider(resource);
+      return;
+    }
     resource.mesh.visible = !harvested;
     if (resource.stump) resource.stump.visible = harvested;
     refreshCollider(resource);
@@ -167,6 +241,11 @@ export function createWorld(scene) {
   function applyHarvested(harvestedMap) {
     const now = Date.now();
     for (const resource of resources) {
+      if (!resource.harvestable) {
+        resource.respawnAt = 0;
+        setHarvested(resource, false);
+        continue;
+      }
       const until = harvestedMap[resource.id];
       if (until && until > now) {
         resource.respawnAt = until;
@@ -179,9 +258,60 @@ export function createWorld(scene) {
   }
 
   function harvest(resource) {
+    if (!resource.harvestable || resource.sheltered) return 0;
     resource.respawnAt = Date.now() + RESPAWN_MS;
     setHarvested(resource, true);
     return resource.respawnAt;
+  }
+
+  function hideResourcesNear(items) {
+    for (const resource of resources) {
+      resource.sheltered = items.some((item) => {
+        const gap = (item.radius || 0.7) + resource.radius + 0.35;
+        return Math.hypot(item.x - resource.x, item.z - resource.z) < gap;
+      });
+      setHarvested(resource, !resource.available);
+    }
+  }
+
+  function mixColor(a, b, t) {
+    return new THREE.Color(a).lerp(new THREE.Color(b), t);
+  }
+
+  function setDayNight(info) {
+    const night = info?.night ?? 0;
+    const dusk = info?.phase === 'dusk' || info?.phase === 'dawn' ? 1 - Math.abs((info.sun ?? 1) - 0.5) * 2 : 0;
+    const skyDay = 0x8eb4d4;
+    const skyDusk = 0xd0896a;
+    const skyNight = 0x1b2740;
+    const fogDay = 0x9eb8c8;
+    const fogDusk = 0xc49278;
+    const fogNight = 0x243044;
+    let skyColor = mixColor(skyDay, skyNight, night);
+    let fogColor = mixColor(fogDay, fogNight, night);
+    if (dusk > 0.05) {
+      skyColor = skyColor.lerp(new THREE.Color(skyDusk), dusk * 0.85);
+      fogColor = fogColor.lerp(new THREE.Color(fogDusk), dusk * 0.8);
+    }
+    sky.material.color.copy(skyColor);
+    scene.background.copy(skyColor);
+    scene.fog.color.copy(fogColor);
+    scene.fog.near = 34 - night * 6;
+    scene.fog.far = 108 - night * 18;
+
+    hemi.intensity = 1.12 - night * 0.62;
+    hemi.color.copy(mixColor(0xd7e6f5, 0x8ea0c4, night));
+    sunLight.intensity = 0.12 + (info?.sun ?? 1) * 1.08;
+    moonLight.intensity = 0.12 + night * 0.95;
+    warm.intensity = 0.18 + dusk * 0.22;
+
+    const sunAngle = ((info?.sun ?? 1) * 0.7 + 0.15) * Math.PI;
+    sunLight.position.set(Math.cos(sunAngle) * 28, 10 + (info?.sun ?? 1) * 20, 16);
+    sunMesh.position.set(Math.cos(sunAngle) * 42, 8 + (info?.sun ?? 1) * 26, 22);
+    sunMesh.visible = (info?.sun ?? 1) > 0.04;
+    moonMesh.visible = night > 0.08;
+    moonMesh.position.set(-28, 18 + night * 10, -36);
+    fireflies.material.opacity = 0.12 + night * 0.82;
   }
 
   function update(time) {
@@ -210,6 +340,7 @@ export function createWorld(scene) {
     if (!collider.resourceId) return true;
     const resource = resources.find((item) => item.id === collider.resourceId);
     if (!resource) return false;
+    if (resource.sheltered) return false;
     if (!resource.available && resource.kind !== 'wood') return false;
     return true;
   }
@@ -245,22 +376,101 @@ export function createWorld(scene) {
     return collider.height || 0;
   }
 
-  function resolveCollision(position, radius = 0.38, feetY = 0) {
+  function cabinLocal(collider, x, z) {
+    const dx = x - collider.x;
+    const dz = z - collider.z;
+    const c = Math.cos(collider.yaw || 0);
+    const s = Math.sin(collider.yaw || 0);
+    return {
+      dx,
+      dz,
+      lx: dx * c - dz * s,
+      lz: dx * s + dz * c,
+      dist: Math.hypot(dx, dz),
+    };
+  }
+
+  function cabinWorld(collider, lx, lz) {
+    const c = Math.cos(collider.yaw || 0);
+    const s = Math.sin(collider.yaw || 0);
+    return {
+      x: collider.x + lx * c + lz * s,
+      z: collider.z - lx * s + lz * c,
+    };
+  }
+
+  function cabinColliderAt(x, z, y = 0) {
+    return colliders.find((collider) => collider.shape === 'cabin' && insideCabin(collider, x, z, y)) || null;
+  }
+
+  function insideCabin(collider, x, z, y = 0, pad = 0.02) {
+    if (!collider || collider.shape !== 'cabin') return false;
+    if (y >= (collider.baseHeight || CABIN.roofBase) - 0.28) return false;
+    return cabinLocal(collider, x, z).dist <= (collider.innerR || 0) - pad;
+  }
+
+  function nearCabinDoor(collider, x, z) {
+    if (!collider || collider.shape !== 'cabin') return false;
+    const loc = cabinLocal(collider, x, z);
+    return Math.abs(loc.lx) <= (collider.doorHalf || 0.55) + 0.45
+      && loc.lz >= (collider.innerR || 0) - 0.2
+      && loc.lz <= (collider.outerR || 0) + 1.8;
+  }
+
+  function resolveCabin(position, radius, collider, feetY, placing) {
+    if (feetY >= (collider.wallHeight || CABIN.wallHeight) - 0.08) return;
+    const loc = cabinLocal(collider, position.x, position.z);
+    const outer = collider.outerR;
+    const inner = collider.innerR;
+    const doorHalf = collider.doorHalf;
+    const inDoor = !placing
+      && Math.abs(loc.lx) <= doorHalf + 0.04
+      && loc.lz >= inner - radius - 0.08
+      && loc.lz <= outer + radius + 0.4;
+
+    if (inDoor) {
+      const limit = Math.max(0.08, doorHalf - radius * 0.72);
+      if (Math.abs(loc.lx) > limit && loc.lz > inner - 0.25 && loc.lz < outer + 0.25) {
+        const world = cabinWorld(collider, Math.sign(loc.lx || 1) * limit, loc.lz);
+        position.x = world.x;
+        position.z = world.z;
+      }
+      return;
+    }
+
+    if (loc.dist <= 0.0001) return;
+    const mid = (outer + inner) / 2;
+    if (loc.dist >= mid) {
+      const min = outer + radius;
+      if (loc.dist < min) {
+        position.x = collider.x + (loc.dx / loc.dist) * min;
+        position.z = collider.z + (loc.dz / loc.dist) * min;
+      }
+      return;
+    }
+    const max = inner - radius;
+    if (max > 0.05 && loc.dist > max) {
+      position.x = collider.x + (loc.dx / loc.dist) * max;
+      position.z = collider.z + (loc.dz / loc.dist) * max;
+    }
+  }
+
+  function resolveCollision(position, radius = 0.38, feetY = 0, placing = false) {
     const limit = WORLD_SIZE / 2 - 1.4;
     position.x = Math.max(-limit, Math.min(limit, position.x));
     position.z = Math.max(-limit, Math.min(limit, position.z));
 
-    const pondDist = Math.hypot(position.x - POND.x, position.z - POND.z);
-    const pondMin = POND.radius + radius - 0.15;
-    if (pondDist < pondMin && pondDist > 0.0001) {
-      const nx = (position.x - POND.x) / pondDist;
-      const nz = (position.z - POND.z) / pondDist;
-      position.x = POND.x + nx * pondMin;
-      position.z = POND.z + nz * pondMin;
-    }
-
     for (const collider of colliders) {
       if (!isColliderActive(collider)) continue;
+      if (collider.shape === 'dock') continue;
+      if (collider.shape === 'box') {
+        resolveBox(position, radius, collider, feetY);
+        continue;
+      }
+      if (collider.shape === 'cabin') {
+        resolveCabin(position, radius, collider, feetY, placing);
+        continue;
+      }
       const dx = position.x - collider.x;
       const dz = position.z - collider.z;
       const dist = Math.hypot(dx, dz);
@@ -286,21 +496,114 @@ export function createWorld(scene) {
     }
   }
 
+  function dockBaseY(x, z) {
+    const ground = terrainHeight(x, z);
+    if (Math.hypot(x - POND.x, z - POND.z) < POND.radius + 0.35) return Math.max(ground, WATER_Y);
+    return ground;
+  }
+
+  function placeY(type, x, z) {
+    return type === 'dock' ? dockBaseY(x, z) : terrainHeight(x, z);
+  }
+
+  function boxLocal(collider, x, z) {
+    const dx = x - collider.x;
+    const dz = z - collider.z;
+    const c = Math.cos(collider.yaw || 0);
+    const s = Math.sin(collider.yaw || 0);
+    return {
+      lx: dx * c - dz * s,
+      lz: dx * s + dz * c,
+    };
+  }
+
+  function boxWorld(collider, lx, lz) {
+    const c = Math.cos(collider.yaw || 0);
+    const s = Math.sin(collider.yaw || 0);
+    return {
+      x: collider.x + lx * c + lz * s,
+      z: collider.z - lx * s + lz * c,
+    };
+  }
+
+  function inBox(collider, x, z, pad = 0) {
+    const loc = boxLocal(collider, x, z);
+    return Math.abs(loc.lx) <= (collider.hw || 0.5) + pad && Math.abs(loc.lz) <= (collider.hd || 0.5) + pad;
+  }
+
+  function resolveBox(position, radius, collider, feetY) {
+    if ((collider.height || 0) <= feetY + 0.1) return;
+    const loc = boxLocal(collider, position.x, position.z);
+    const hw = collider.hw || 0.5;
+    const hd = collider.hd || 0.5;
+    const closestX = Math.max(-hw, Math.min(hw, loc.lx));
+    const closestZ = Math.max(-hd, Math.min(hd, loc.lz));
+    let dx = loc.lx - closestX;
+    let dz = loc.lz - closestZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= radius) return;
+    if (dist > 0.0001) {
+      const push = radius - dist;
+      const world = boxWorld(collider, loc.lx + (dx / dist) * push, loc.lz + (dz / dist) * push);
+      position.x = world.x;
+      position.z = world.z;
+      return;
+    }
+    const penX = hw - Math.abs(loc.lx);
+    const penZ = hd - Math.abs(loc.lz);
+    let outX = loc.lx;
+    let outZ = loc.lz;
+    if (penX < penZ) outX = Math.sign(loc.lx || 1) * (hw + radius);
+    else outZ = Math.sign(loc.lz || 1) * (hd + radius);
+    const world = boxWorld(collider, outX, outZ);
+    position.x = world.x;
+    position.z = world.z;
+  }
+
+  function inDock(collider, x, z, pad = 0.22) {
+    const dx = x - collider.x;
+    const dz = z - collider.z;
+    const c = Math.cos(collider.yaw || 0);
+    const s = Math.sin(collider.yaw || 0);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    return Math.abs(lx) <= (collider.hw || 0.58) + pad && Math.abs(lz) <= (collider.hd || 1.25) + pad;
+  }
+
+  function onDock(x, z) {
+    return colliders.some((collider) => collider.shape === 'dock' && inDock(collider, x, z, 0.18));
+  }
+
   function supportHeight(x, z, radius = 0.38, feetY = 0, reachUp = 0.22) {
     let height = 0;
     for (const collider of colliders) {
       if (!isColliderActive(collider)) continue;
+      if (collider.shape === 'dock') {
+        if (!inDock(collider, x, z, 0.2)) continue;
+        const top = (collider.worldTop || 0) - terrainHeight(x, z);
+        if (top > feetY + Math.max(reachUp, 0.9)) continue;
+        height = Math.max(height, top);
+        continue;
+      }
+      if (collider.shape === 'box') {
+        if (!inBox(collider, x, z, 0.1)) continue;
+        const top = collider.height || 0;
+        if (top <= 0 || top > feetY + reachUp) continue;
+        height = Math.max(height, top);
+        continue;
+      }
       const dx = x - collider.x;
       const dz = z - collider.z;
       const dist = Math.hypot(dx, dz);
-      const face = collider.shape === 'cone' ? coneFaceRadius(collider, dx, dz) : collider.r;
-      if (collider.shape === 'cone' && dist >= face) continue;
-      const top = collider.shape === 'cone'
+      const roofLike = collider.shape === 'cone' || collider.shape === 'cabin';
+      const face = roofLike ? coneFaceRadius(collider, dx, dz) : collider.r;
+      if (roofLike && dist >= face) continue;
+      const top = roofLike
         ? coneHeight(collider, dist, face)
         : surfaceHeight(collider, dist, radius * 0.72, dx, dz);
       if (top <= 0 || top > feetY + reachUp) continue;
       const base = collider.baseHeight || 0;
-      if (collider.shape === 'cone' && feetY <= base + 0.05 && top > feetY + 0.08) continue;
+      if (roofLike && feetY <= base + 0.05 && top > feetY + 0.08) continue;
       height = Math.max(height, top);
     }
     return height;
@@ -313,12 +616,62 @@ export function createWorld(scene) {
     }
     if (Math.hypot(x - POND.x, z - POND.z) < POND.radius - 0.4) return false;
     const probe = { x, z };
-    resolveCollision(probe, radius);
+    resolveCollision(probe, radius, 0, true);
     return Math.hypot(probe.x - x, probe.z - z) < 0.08;
   }
 
   function addPlacedCollider(placed) {
     const info = PLACEABLES[placed.type] || {};
+    if (placed.type === 'dock') {
+      colliders.push({
+        x: placed.x,
+        z: placed.z,
+        r: info.radius ?? placed.radius,
+        placedId: placed.id,
+        height: DOCK_DECK,
+        shape: 'dock',
+        hw: 0.58,
+        hd: 1.25,
+        yaw: placed.rot || 0,
+        worldTop: dockBaseY(placed.x, placed.z) + DOCK_DECK,
+        jumpable: true,
+      });
+      return;
+    }
+    if (placed.type === 'bench' || placed.type === 'bed') {
+      colliders.push({
+        x: placed.x,
+        z: placed.z,
+        r: info.radius ?? placed.radius,
+        placedId: placed.id,
+        height: info.height ?? 0.5,
+        shape: 'box',
+        hw: info.hw ?? 0.66,
+        hd: info.hd ?? 0.22,
+        yaw: placed.rot || 0,
+        jumpable: true,
+      });
+      return;
+    }
+    if (placed.type === 'cabin') {
+      colliders.push({
+        x: placed.x,
+        z: placed.z,
+        r: CABIN.roofRadius,
+        placedId: placed.id,
+        height: CABIN.roofHeight,
+        baseHeight: CABIN.roofBase,
+        shape: 'cabin',
+        sides: CABIN.sides,
+        yaw: placed.rot || 0,
+        outerR: CABIN.apothem + CABIN.thickness / 2,
+        innerR: CABIN.apothem - CABIN.thickness / 2,
+        doorHalf: CABIN.doorWidth / 2,
+        wallHeight: CABIN.wallHeight,
+        jumpable: false,
+      });
+      return;
+    }
     colliders.push({
       x: placed.x,
       z: placed.z,
@@ -339,6 +692,8 @@ export function createWorld(scene) {
     }
   }
 
+  setDayNight({ sun: 1, night: 0, phase: 'day' });
+
   return {
     root,
     resources,
@@ -346,14 +701,27 @@ export function createWorld(scene) {
     placedGroup,
     fireflies,
     heightAt: terrainHeight,
+    placeY,
+    onDock,
     applyHarvested,
     harvest,
+    hideResourcesNear,
     update,
+    setDayNight,
     resolveCollision,
     supportHeight,
     canPlace,
     addPlacedCollider,
     removePlacedColliders,
+    cabinAt(x, z, y = 0) {
+      return cabinColliderAt(x, z, y);
+    },
+    insideCabin(x, z, y = 0) {
+      return Boolean(cabinColliderAt(x, z, y));
+    },
+    cabinDoorNear(x, z) {
+      return colliders.find((collider) => collider.shape === 'cabin' && nearCabinDoor(collider, x, z)) || null;
+    },
     pondDistance(x, z) {
       return Math.hypot(x - POND.x, z - POND.z);
     },

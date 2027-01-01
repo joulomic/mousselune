@@ -22,6 +22,7 @@ import { createWorld } from './world.js';
 import { createWildlife } from './animals.js';
 import { createGhost, createHighlight } from './meshes.js';
 import { clearSave, createNewSave, loadSave, writeSave } from './save.js';
+import { cycleInfo, wrapDayTime } from './daynight.js';
 import { NetworkClient } from '../network/index.js';
 import { createHud } from '../ui/hud.js';
 
@@ -43,6 +44,7 @@ const OBJECT_PROMPTS = {
   feeder: 'Mettre des baies',
   flowers: 'Sentir les fleurs',
   fence: 'S’appuyer',
+  bed: 'Dormir',
 };
 
 export class Game {
@@ -59,6 +61,7 @@ export class Game {
     this.fishing = null;
     this.chestOpen = null;
     this.lastSave = 0;
+    this.dayTime = wrapDayTime(this.save?.dayTime || 0);
     this.clock = new THREE.Clock();
   }
 
@@ -88,8 +91,9 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 160);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 210);
     this.world = createWorld(this.scene);
+    this.world.setDayNight(cycleInfo(this.dayTime));
     this.player = createPlayer(this.scene, this.world);
     this.follow = createFollowCamera(this.camera);
     this.wildlife = createWildlife(this.scene, this.world);
@@ -123,6 +127,7 @@ export class Game {
     this.save.harvested = this.save.harvested || {};
     this.world.applyHarvested(this.save.harvested);
     this.rebuildPlaced(this.save.placed || []);
+    this.world.hideResourcesNear(this.placed);
     this.player.setPose(
       this.save.player?.x ?? SPAWN.x,
       this.save.player?.z ?? SPAWN.z,
@@ -135,7 +140,10 @@ export class Game {
       this.scene.remove(this.ghost);
       this.ghost = null;
     }
+    this.dayTime = wrapDayTime(fresh ? 0 : (this.save.dayTime || 0));
+    this.world.setDayNight(cycleInfo(this.dayTime));
     this.hud.showGame(cleanName);
+    this.hud.setDayLabel(cycleInfo(this.dayTime).label);
     this.refreshHud();
     this.input.setEnabled(true);
     this.input.setLookEnabled(true);
@@ -177,10 +185,10 @@ export class Game {
       else if (item.growAt && Date.now() >= item.growAt) item.grown = true;
     }
     const placedMesh = this.makeSolidMesh(this.visualType(item));
-    placedMesh.position.set(item.x, this.world.heightAt(item.x, item.z), item.z);
+    placedMesh.position.set(item.x, this.world.placeY(item.type, item.x, item.z), item.z);
     placedMesh.rotation.y = item.rot || 0;
     this.world.placedGroup.add(placedMesh);
-    const placed = { ...item, mesh: placedMesh };
+    const placed = { ...item, mesh: placedMesh, radius: PLACEABLES[item.type]?.radius ?? item.radius };
     if (placed.type === 'chest') placed.storage = { ...emptyStorage(), ...(placed.storage || {}) };
     if (placed.type === 'lamp' && placed.lit !== false) placed.lit = true;
     if (placed.type === 'feeder') placed.bait = placed.bait || 0;
@@ -281,12 +289,9 @@ export class Game {
     this.inventory.placeables[id] += 1;
     this.refreshHud();
     this.hud.renderRecipes(this.inventory);
-    const slot = this.hotbar.indexOf(id) + 1;
-    this.hud.toast(
-      slot > 0
-        ? `${recipe.name} fabriqué ! Appuie sur ${slot} pour le poser.`
-        : `${recipe.name} fabriqué ! Clique dessus dans ton sac pour le poser.`,
-    );
+    this.toggleCraft(false);
+    this.selectPlaceable(id);
+    this.hud.toast(`${recipe.name} fabriqué ! Regarde où tu veux le poser, puis appuie sur E.`);
     this.persist();
   }
 
@@ -297,12 +302,12 @@ export class Game {
     }
     if (!this.inventory.placeables[id]) return;
     this.selectedPlaceable = id;
-    this.ghostRot = this.player.state.yaw;
+    this.ghostRot = this.follow.state.yaw + Math.PI;
     if (this.ghost) this.scene.remove(this.ghost);
     this.ghost = createGhost(id);
     this.scene.add(this.ghost);
     this.refreshHud();
-    this.hud.toast('R pour tourner, E pour poser, Échap pour annuler.');
+    this.hud.toast('Regarde l’endroit, E ou clic pour poser, R pour tourner.');
   }
 
   cancelPlacement() {
@@ -333,7 +338,9 @@ export class Game {
   nearestPlaced() {
     let best = null;
     let bestDist = 2.3;
+    const cabin = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y);
     for (const item of this.placed) {
+      if (item.type === 'cabin') continue;
       if (!OBJECT_PROMPTS[item.type] && item.type !== 'seeds') continue;
       const dist = Math.hypot(item.x - this.player.state.x, item.z - this.player.state.z);
       if (dist < bestDist) {
@@ -341,14 +348,17 @@ export class Game {
         bestDist = dist;
       }
     }
-    return best ? { item: best, dist: bestDist } : null;
+    if (best) return { item: best, dist: bestDist };
+    if (!cabin) return null;
+    const home = this.placed.find((item) => item.id === cabin.placedId);
+    return home ? { item: home, dist: 0 } : null;
   }
 
   nearestResource() {
     let best = null;
     let bestDist = 2.7;
     for (const resource of this.world.resources) {
-      if (!resource.available) continue;
+      if (!resource.available || !resource.harvestable || resource.sheltered) continue;
       const dist = Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z);
       if (dist < bestDist) {
         best = resource;
@@ -356,6 +366,32 @@ export class Game {
       }
     }
     return best;
+  }
+
+  cabinView() {
+    const inside = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+    for (const item of this.placed) {
+      if (item.type !== 'cabin' || !item.mesh) continue;
+      const playerInside = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y)?.placedId === item.id;
+      item.mesh.traverse((child) => {
+        if (child.userData.cabinPart === 'roof') {
+          child.visible = !playerInside;
+          return;
+        }
+        if (child.userData.cabinPart !== 'wall') return;
+        if (!playerInside) {
+          child.visible = true;
+          return;
+        }
+        const faceYaw = (item.rot || 0) + (child.userData.faceYaw || 0);
+        const outX = Math.sin(faceYaw);
+        const outZ = Math.cos(faceYaw);
+        const toCamX = this.camera.position.x - item.x;
+        const toCamZ = this.camera.position.z - item.z;
+        child.visible = outX * toCamX + outZ * toCamZ <= 0.05;
+      });
+    }
+    return inside;
   }
 
   hideBlockingTrees() {
@@ -368,13 +404,13 @@ export class Game {
     const dz = headZ - cam.z;
     const lengthSq = dx * dx + dy * dy + dz * dz || 1;
     for (const resource of this.world.resources) {
-      if (resource.kind !== 'wood' || !resource.available) continue;
-      const crownY = resource.mesh.position.y + 1.9;
+      if ((resource.kind !== 'wood' && resource.kind !== 'ancient') || !resource.available || resource.sheltered) continue;
+      const crownY = resource.mesh.position.y + (resource.mesh.userData.crownY || 1.9);
       const t = Math.max(0, Math.min(1, ((resource.x - cam.x) * dx + (crownY - cam.y) * dy + (resource.z - cam.z) * dz) / lengthSq));
       const px = cam.x + dx * t;
       const py = cam.y + dy * t;
       const pz = cam.z + dz * t;
-      const blocked = t > 0.08 && t < 0.96 && Math.hypot(px - resource.x, py - crownY, pz - resource.z) < 1.45;
+      const blocked = t > 0.08 && t < 0.96 && Math.hypot(px - resource.x, py - crownY, pz - resource.z) < (resource.mesh.userData.blockRadius || 1.45);
       resource.mesh.visible = !blocked;
     }
   }
@@ -390,7 +426,7 @@ export class Game {
     const resource = this.nearestResource();
     const placed = this.nearestPlaced();
     const pondDist = this.world.pondDistance(this.player.state.x, this.player.state.z);
-    const nearPond = pondDist < 8.1 && pondDist > 5.6;
+    const nearPond = pondDist < 8.1;
     const resourceDist = resource
       ? Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z)
       : Infinity;
@@ -471,9 +507,18 @@ export class Game {
       this.persist();
       return;
     }
-    if (item.type === 'tent' || item.type === 'cabin') {
+    if (item.type === 'tent') {
       this.player.state.sitting = true;
-      this.hud.toast(item.type === 'cabin' ? 'Tu te reposes dans la cabane.' : 'Tu te reposes sous la tente.');
+      this.hud.toast('Tu te reposes sous la tente.');
+      return;
+    }
+    if (item.type === 'cabin') {
+      this.player.state.sitting = true;
+      this.hud.toast('Tu te reposes dans la cabane.');
+      return;
+    }
+    if (item.type === 'bed') {
+      this.sleepInBed();
       return;
     }
     if (item.type === 'dock') {
@@ -514,6 +559,10 @@ export class Game {
     }
     if (target.type === 'resource') {
       const { resource } = target;
+      if (!resource.harvestable) {
+        this.hud.toast('Cet arbre est trop grand pour être coupé.');
+        return;
+      }
       this.world.harvest(resource);
       this.inventory[resource.kind] += 1;
       this.save.harvested[resource.id] = resource.respawnAt;
@@ -573,21 +622,53 @@ export class Game {
     }
   }
 
+  lookPose(dist = 2.6) {
+    const yaw = this.follow.state.yaw;
+    const reach = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y) ? Math.min(dist, 1.35) : dist;
+    return {
+      x: this.player.state.x - Math.sin(yaw) * reach,
+      z: this.player.state.z - Math.cos(yaw) * reach,
+    };
+  }
+
+  canPlaceAt(type, x, z) {
+    const radius = PLACEABLES[type].radius;
+    if (type === 'dock') {
+      return this.world.pondDistance(x, z) < 8.4 || this.world.canPlace(x, z, radius);
+    }
+    return this.world.canPlace(x, z, radius);
+  }
+
+  canPlacePose(type, x, z, cabin) {
+    if (!this.canPlaceAt(type, x, z)) return false;
+    if (!cabin) return true;
+    if (type === 'cabin') return false;
+    const home = this.world.cabinAt(x, z);
+    return Boolean(home && home.placedId === cabin.placedId);
+  }
+
   placementPose() {
-    const dist = 2.4;
-    const x = this.player.state.x + Math.sin(this.player.state.yaw) * dist;
-    const z = this.player.state.z + Math.cos(this.player.state.yaw) * dist;
-    return { x, z };
+    const type = this.selectedPlaceable;
+    const aimed = this.lookPose(type === 'dock' ? 2.8 : 2.5);
+    const cabin = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y);
+    if (!type || this.canPlacePose(type, aimed.x, aimed.z, cabin)) return { ...aimed, ok: Boolean(type) };
+    for (let ring = 1; ring <= 5; ring += 1) {
+      const radius = ring * 0.28;
+      for (let step = 0; step < 10; step += 1) {
+        const angle = (step / 10) * Math.PI * 2;
+        const x = aimed.x + Math.cos(angle) * radius;
+        const z = aimed.z + Math.sin(angle) * radius;
+        if (this.canPlacePose(type, x, z, cabin)) return { x, z, ok: true };
+      }
+    }
+    return { ...aimed, ok: false };
   }
 
   tryPlace() {
     const type = this.selectedPlaceable;
     const pose = this.placementPose();
-    const radius = PLACEABLES[type].radius;
-    const nearPond = this.world.pondDistance(pose.x, pose.z) < 8.4;
-    const allowed = type === 'dock' ? nearPond || this.world.canPlace(pose.x, pose.z, radius) : this.world.canPlace(pose.x, pose.z, radius);
-    if (!allowed) {
-      this.hud.toast('On ne peut pas poser ça ici.');
+    if (!pose.ok) {
+      this.hud.toast('On ne peut pas poser ça ici. Bouge un peu et réessaie.');
       return;
     }
     const item = {
@@ -596,7 +677,7 @@ export class Game {
       x: pose.x,
       z: pose.z,
       rot: this.ghostRot,
-      radius,
+      radius: PLACEABLES[type].radius,
     };
     if (type === 'seeds') {
       item.grown = false;
@@ -604,6 +685,7 @@ export class Game {
     }
     this.inventory.placeables[type] -= 1;
     this.addPlaced(item);
+    this.world.hideResourcesNear(this.placed);
     if (this.inventory.placeables[type] <= 0) this.cancelPlacement();
     else this.refreshHud();
     this.hud.toast(type === 'seeds' ? 'Graines plantées. Elles vont pousser.' : `${PLACEABLES[type].name} posé.`);
@@ -613,8 +695,36 @@ export class Game {
   updateGhost() {
     if (!this.ghost || !this.selectedPlaceable) return;
     const pose = this.placementPose();
-    this.ghost.position.set(pose.x, this.world.heightAt(pose.x, pose.z), pose.z);
+    this.ghost.position.set(pose.x, this.world.placeY(this.selectedPlaceable, pose.x, pose.z), pose.z);
     this.ghost.rotation.y = this.ghostRot;
+    this.ghost.userData.setValid?.(pose.ok);
+  }
+
+  advanceDay(dt) {
+    const before = cycleInfo(this.dayTime);
+    this.dayTime = wrapDayTime(this.dayTime + dt * 1000);
+    const after = cycleInfo(this.dayTime);
+    this.world.setDayNight(after);
+    this.hud.setDayLabel(after.label);
+    if (before.label !== after.label) {
+      if (after.phase === 'night') this.hud.toast('La nuit tombe. Un lit permet de la passer.');
+      if (after.phase === 'day') this.hud.toast('Le jour se lève.');
+    }
+  }
+
+  sleepInBed() {
+    const info = cycleInfo(this.dayTime);
+    if (!info.canSleep) {
+      this.hud.toast('Il fait encore jour. Reviens dormir le soir.');
+      return;
+    }
+    this.player.state.sitting = true;
+    this.dayTime = 0;
+    const morning = cycleInfo(this.dayTime);
+    this.world.setDayNight(morning);
+    this.hud.setDayLabel(morning.label);
+    this.hud.toast('Tu as bien dormi. C’est le matin.');
+    this.persist();
   }
 
   persist() {
@@ -627,6 +737,7 @@ export class Game {
     };
     this.save.inventory = this.inventory;
     this.save.hotbar = this.hotbar;
+    this.save.dayTime = this.dayTime;
     this.save.placed = this.placed.map(({ id, type, x, z, rot, radius, grown, growAt, storage, lit, bait }) => ({
       id,
       type,
@@ -652,7 +763,12 @@ export class Game {
     const time = this.clock.elapsedTime;
     this.world.update(time);
     this.wildlife.update(dt, time, this.placed.filter((item) => item.type === 'feeder' && item.bait > 0));
-    if (this.running) this.growSeeds();
+    if (this.running) {
+      this.growSeeds();
+      this.advanceDay(dt);
+    } else {
+      this.world.setDayNight(cycleInfo(this.dayTime));
+    }
 
     if (this.running) {
       if (this.input.pressed('KeyC')) this.toggleCraft();
@@ -670,7 +786,9 @@ export class Game {
       if (!menuOpen) {
         this.player.update(dt, this.input, this.follow.state.yaw);
         const mouse = this.input.consumeMouse();
-        this.follow.update(this.player, mouse);
+        const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+        this.follow.update(this.player, mouse, { distance: insideCabin ? 4.5 : undefined });
+        this.cabinView();
         this.hideBlockingTrees();
         this.wildlife.blockPlayer(this.player.state);
         this.player.mesh.position.x = this.player.state.x;
@@ -679,9 +797,11 @@ export class Game {
           if (this.input.pressed(code)) this.selectHotbarSlot(index);
         });
         if (this.input.pressed('KeyR') && this.selectedPlaceable) this.ghostRot += Math.PI / 4;
-        if (this.input.pressed('KeyE')) this.interact();
+        if (this.input.pressed('KeyE') || (this.selectedPlaceable && this.input.consumeClick())) this.interact();
       } else {
-        this.follow.update(this.player, { x: 0, y: 0 });
+        const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+        this.follow.update(this.player, { x: 0, y: 0 }, { distance: insideCabin ? 4.5 : undefined });
+        this.cabinView();
         this.hideBlockingTrees();
       }
 
@@ -690,7 +810,11 @@ export class Game {
 
       const target = this.currentTarget();
       if (this.selectedPlaceable) {
-        this.hud.setPrompt(`Poser ${PLACEABLES[this.selectedPlaceable].name} · R tourner · E poser`);
+        this.hud.setPrompt(
+          this.placementPose().ok
+            ? `Poser ${PLACEABLES[this.selectedPlaceable].name} · E ou clic · R tourner`
+            : `Trop près d’un objet · bouge un peu`,
+        );
         this.highlight.visible = false;
       } else if (this.fishing) {
         this.hud.setPrompt('Pêche en cours');
@@ -698,7 +822,9 @@ export class Game {
       } else if (target?.type === 'object') {
         const label = target.item.type === 'campfire' && this.inventory.fish > 0
           ? 'Faire griller un poisson'
-          : OBJECT_PROMPTS[target.item.type];
+          : target.item.type === 'bed'
+            ? (cycleInfo(this.dayTime).canSleep ? 'Dormir' : 'Il fait encore jour')
+            : OBJECT_PROMPTS[target.item.type];
         this.hud.setPrompt(`E · ${label}`);
         this.highlight.position.set(target.item.x, this.world.heightAt(target.item.x, target.item.z) + 0.05, target.item.z);
         this.highlight.visible = true;
@@ -712,6 +838,9 @@ export class Game {
         this.highlight.visible = true;
       } else if (target?.type === 'pond') {
         this.hud.setPrompt('E · Pêcher');
+        this.highlight.visible = false;
+      } else if (this.world.cabinDoorNear(this.player.state.x, this.player.state.z)) {
+        this.hud.setPrompt('Entre par la porte');
         this.highlight.visible = false;
       } else {
         this.hud.setPrompt('');

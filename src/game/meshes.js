@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CABIN, WATER_Y } from './config.js';
 
 const lambert = (color, extras = {}) =>
   new THREE.MeshLambertMaterial({ color, ...extras });
@@ -21,7 +22,7 @@ export function terrainHeight(x, z) {
 }
 
 export function createGround() {
-  const geometry = new THREE.PlaneGeometry(86, 86, 56, 56);
+  const geometry = new THREE.PlaneGeometry(112, 112, 72, 72);
   geometry.rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
   const colors = [];
@@ -51,19 +52,20 @@ export function createWater() {
     new THREE.MeshLambertMaterial({
       color: 0x4f93b5,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.58,
     }),
   );
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(15.5, -0.18, -11.5);
+  mesh.position.set(15.5, WATER_Y, -11.5);
   return mesh;
 }
 
 export function createSky() {
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(120, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0x7f96b0, side: THREE.BackSide }),
+    new THREE.SphereGeometry(150, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0x8eb4d4, side: THREE.BackSide }),
   );
+  mesh.name = 'sky';
   return mesh;
 }
 
@@ -79,6 +81,23 @@ export function createMoon() {
   );
   group.add(glow, moon);
   group.position.set(-28, 26, -36);
+  group.name = 'moon';
+  return group;
+}
+
+export function createSun() {
+  const group = new THREE.Group();
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(4.2, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffe29a }),
+  );
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(6.2, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.22 }),
+  );
+  group.add(glow, sun);
+  group.position.set(34, 28, 18);
+  group.name = 'sun';
   return group;
 }
 
@@ -104,6 +123,40 @@ export function createTree(scale = 1) {
   crown2.castShadow = true;
   group.add(trunk, crown, crown2);
   group.userData.crown = [crown, crown2];
+  group.userData.crownY = 1.95 * scale;
+  group.userData.blockRadius = 1.45;
+  return group;
+}
+
+export function createGiantTree(scale = 1) {
+  const group = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.4 * scale, 0.64 * scale, 3.5 * scale, 7),
+    lambert(0x6a4326),
+  );
+  trunk.position.y = 1.75 * scale;
+  trunk.castShadow = true;
+  const crown = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.9 * scale, 0),
+    lambert(0x3d8640),
+  );
+  crown.position.y = 3.85 * scale;
+  crown.castShadow = true;
+  const crown2 = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.28 * scale, 0),
+    lambert(0x4d9d52),
+  );
+  crown2.position.set(0.58 * scale, 4.5 * scale, -0.22 * scale);
+  crown2.castShadow = true;
+  const crown3 = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.08 * scale, 0),
+    lambert(0x5aaf58),
+  );
+  crown3.position.set(-0.48 * scale, 4.28 * scale, 0.38 * scale);
+  crown3.castShadow = true;
+  group.add(trunk, crown, crown2, crown3);
+  group.userData.crownY = 4.05 * scale;
+  group.userData.blockRadius = 2.35 * scale;
   return group;
 }
 
@@ -319,13 +372,87 @@ export function createPlaceable(type) {
     cloth.rotation.y = Math.PI / 4;
     group.add(cloth);
   } else if (type === 'cabin') {
-    const walls = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.45, 1.3, 6), lambert(0xc9a06a));
-    walls.position.y = 0.65;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.95, 6), lambert(0x8a4e38));
-    roof.position.y = 1.7;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.7, 0.08), lambert(0x6a3e28));
-    door.position.set(0, 0.4, 1.28);
-    group.add(walls, roof, door);
+    const { apothem, thickness, wallHeight, doorWidth, doorHeight, roofRadius, roofBase, roofHeight, sides } = CABIN;
+    const faceWidth = 2 * apothem * Math.tan(Math.PI / sides);
+    const wallMat = lambert(0xc9a06a);
+    const trimMat = lambert(0x6a3e28);
+    const floor = new THREE.Mesh(
+      new THREE.CylinderGeometry(apothem + 0.01, apothem + 0.01, 0.07, sides),
+      lambert(0xb88858),
+    );
+    floor.position.y = 0.035;
+    floor.rotation.y = Math.PI / sides;
+    floor.name = 'cabin-floor';
+    group.add(floor);
+
+    const markWall = (mesh, faceYaw) => {
+      mesh.name = 'cabin-wall';
+      mesh.userData.cabinPart = 'wall';
+      mesh.userData.faceYaw = faceYaw;
+      group.add(mesh);
+    };
+
+    for (let i = 0; i < sides; i += 1) {
+      const theta = (i / sides) * Math.PI * 2;
+      if (i === 0) {
+        const postW = Math.max(0.28, (faceWidth - doorWidth) / 2);
+        const left = new THREE.Mesh(new THREE.BoxGeometry(postW, wallHeight, thickness), wallMat);
+        const right = new THREE.Mesh(new THREE.BoxGeometry(postW, wallHeight, thickness), wallMat);
+        left.position.set(-(doorWidth / 2 + postW / 2), wallHeight / 2, apothem);
+        right.position.set(doorWidth / 2 + postW / 2, wallHeight / 2, apothem);
+        const lintelH = Math.max(0.22, wallHeight - doorHeight);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 0.06, lintelH, thickness), wallMat);
+        lintel.position.set(0, doorHeight + lintelH / 2, apothem);
+        const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.08, doorHeight, thickness + 0.03), trimMat);
+        const frameR = frameL.clone();
+        frameL.position.set(-doorWidth / 2, doorHeight / 2, apothem);
+        frameR.position.set(doorWidth / 2, doorHeight / 2, apothem);
+        markWall(left, 0);
+        markWall(right, 0);
+        markWall(lintel, 0);
+        markWall(frameL, 0);
+        markWall(frameR, 0);
+      } else {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(faceWidth + 0.05, wallHeight, thickness), wallMat);
+        wall.position.set(Math.sin(theta) * apothem, wallHeight / 2, Math.cos(theta) * apothem);
+        wall.rotation.y = theta;
+        markWall(wall, theta);
+        if (i === 3) {
+          const windowMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.46, 0.4, 0.05),
+            lambert(0x9fd4ef),
+          );
+          windowMesh.position.set(
+            Math.sin(theta) * (apothem + thickness / 2 + 0.02),
+            1.18,
+            Math.cos(theta) * (apothem + thickness / 2 + 0.02),
+          );
+          windowMesh.rotation.y = theta;
+          markWall(windowMesh, theta);
+        }
+      }
+    }
+
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(roofRadius, roofHeight - roofBase, sides),
+      lambert(0x8a4e38, { side: THREE.DoubleSide }),
+    );
+    roof.position.y = (roofBase + roofHeight) / 2;
+    roof.rotation.y = Math.PI / sides;
+    roof.name = 'cabin-roof';
+    roof.userData.cabinPart = 'roof';
+    const ceiling = new THREE.Mesh(
+      new THREE.CylinderGeometry(apothem + 0.02, apothem + 0.02, 0.08, sides),
+      lambert(0x7a4634, { side: THREE.DoubleSide }),
+    );
+    ceiling.position.y = roofBase - 0.02;
+    ceiling.rotation.y = Math.PI / sides;
+    ceiling.name = 'cabin-ceiling';
+    ceiling.userData.cabinPart = 'roof';
+    const light = new THREE.PointLight(0xffd7a1, 0.9, 7.5, 2);
+    light.position.y = 1.48;
+    light.name = 'cabin-light';
+    group.add(roof, ceiling, light);
   } else if (type === 'dock') {
     const plank = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 2.4), lambert(0xc48a4a));
     plank.position.y = 0.12;
@@ -368,6 +495,16 @@ export function createPlaceable(type) {
     lid.position.y = 0.52;
     lid.name = 'lid';
     group.add(box, lid);
+  } else if (type === 'bed') {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.16, 1.92), lambert(0x8a5a34));
+    frame.position.y = 0.16;
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.14, 1.78), lambert(0xf0e2c8));
+    mattress.position.y = 0.3;
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.08, 1.12), lambert(0x6f9a62));
+    blanket.position.set(0, 0.4, 0.28);
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.32), lambert(0xf7f1e4));
+    pillow.position.set(0, 0.42, -0.66);
+    group.add(frame, mattress, blanket, pillow);
   }
   group.traverse((child) => {
     if (child.isMesh) {
@@ -394,19 +531,27 @@ export function createGhost(type) {
     if (child.isMesh) {
       child.material = child.material.clone();
       child.material.transparent = true;
-      child.material.opacity = 0.5;
+      child.material.opacity = 0.72;
       child.castShadow = false;
     }
   });
+  ghost.userData.setValid = (ok) => {
+    ghost.traverse((child) => {
+      if (!child.isMesh || !child.material?.color) return;
+      if (!child.userData.baseColor) child.userData.baseColor = child.material.color.getHex();
+      child.material.color.setHex(ok ? 0x8dff9a : 0xff8a7a);
+      child.material.opacity = ok ? 0.78 : 0.55;
+    });
+  };
   return ghost;
 }
 
 export function createFireflies(count = 40) {
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
-    positions[i * 3] = (Math.random() - 0.5) * 60;
+    positions[i * 3] = (Math.random() - 0.5) * 84;
     positions[i * 3 + 1] = 0.8 + Math.random() * 2.4;
-    positions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 84;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));

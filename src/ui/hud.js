@@ -25,6 +25,7 @@ export function createHud(root, handlers) {
         <div>
           <strong>Mousselune</strong>
           <span id="player-name"></span>
+          <span id="day-label">Jour</span>
         </div>
         <div class="top-actions">
           <button id="craft-btn">Fabriquer (C)</button>
@@ -39,7 +40,7 @@ export function createHud(root, handlers) {
       <div class="emotes">
         ${EMOTES.map((emote) => `<button data-emote="${emote.id}" title="${emote.label}">${emote.icon}</button>`).join('')}
       </div>
-      <p class="controls">Flèches pour marcher · 1-9 pour choisir un objet · E pour agir</p>
+      <p class="controls">Flèches pour marcher · 1-9 pour choisir un objet · E ou clic pour poser</p>
     </div>
     <section id="craft-panel" class="overlay" hidden>
       <div class="panel craft-panel">
@@ -57,13 +58,15 @@ export function createHud(root, handlers) {
           <button id="close-help" class="ghost">Fermer</button>
         </div>
         <ul class="help-list">
-          <li>Approche-toi d’un arbre, d’un caillou, d’un buisson ou de baies, puis appuie sur E.</li>
+          <li>Approche-toi d’un arbre, d’un caillou, d’un buisson ou de baies, puis appuie sur E. Les très grands arbres ne se coupent pas.</li>
           <li>Marche avec les flèches du clavier.</li>
           <li>Appuie sur Espace pour sauter par-dessus les souches, cailloux, fleurs et autres petits objets.</li>
           <li>Ouvre Fabriquer, crée un objet, puis appuie sur 1 à 9 pour le choisir.</li>
-          <li>R tourne l’objet, E le pose, Échap annule.</li>
-          <li>Près d’un objet posé, E sert à s’en servir : coffre, banc, feu, lampe, cabane…</li>
-          <li>Près d’un animal, E donne des baies. Près de l’étang ou d’un ponton, E lance la pêche.</li>
+          <li>Regarde où poser l’objet. E ou un clic le pose, R le tourne, Échap annule. S’il est vert, ça passe.</li>
+          <li>Près d’un objet posé, E sert à s’en servir : coffre, banc, feu, lampe…</li>
+          <li>Entre dans la cabane par la porte. Dedans, tu peux poser des objets et te reposer.</li>
+          <li>Le jour dure environ 22 minutes, la nuit 15 minutes. Fabrique un lit, pose-le, puis appuie sur E le soir pour dormir jusqu’au matin.</li>
+          <li>Tu peux entrer dans le lac. Pose des pontons sur l’eau pour le traverser. Dans le lac ou près d’un ponton, E lance la pêche.</li>
           <li>Les émotes sont sur les boutons en haut à droite. Le monde se sauvegarde tout seul.</li>
         </ul>
       </div>
@@ -90,6 +93,7 @@ export function createHud(root, handlers) {
   const playBtn = root.querySelector('#play-btn');
   const newBtn = root.querySelector('#new-btn');
   const playerName = root.querySelector('#player-name');
+  const dayLabel = root.querySelector('#day-label');
   const inventoryEl = root.querySelector('#inventory');
   const hotbarEl = root.querySelector('#hotbar');
   const promptEl = root.querySelector('#prompt');
@@ -129,6 +133,10 @@ export function createHud(root, handlers) {
     title.hidden = true;
     hud.hidden = false;
     playerName.textContent = nickname;
+  }
+
+  function setDayLabel(text) {
+    if (dayLabel) dayLabel.textContent = text || '';
   }
 
   function renderInventory(inventory, selected, hotbar = []) {
@@ -240,6 +248,7 @@ export function createHud(root, handlers) {
     setReticle,
     showTitle,
     showGame,
+    setDayLabel,
     renderInventory,
     renderRecipes,
     setPrompt,

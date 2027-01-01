@@ -1,10 +1,26 @@
-export const WORLD_SIZE = 78;
+export const WORLD_SIZE = 104;
+export const FOREST_CORE = 78;
 export const WORLD_SEED = 20261231;
 export const SAVE_KEY = 'mousselune-save-v1';
 export const RESPAWN_MS = 38000;
 
 export const POND = { x: 15.5, z: -11.5, radius: 6.2 };
+export const WATER_Y = -0.18;
+export const DOCK_DECK = 0.17;
 export const SPAWN = { x: 0, z: 2.4 };
+export const CLEARING_RADIUS = 10.5;
+
+export const CABIN = {
+  apothem: 2.05,
+  thickness: 0.14,
+  wallHeight: 1.92,
+  doorWidth: 1.18,
+  doorHeight: 1.52,
+  roofRadius: 2.42,
+  roofBase: 1.92,
+  roofHeight: 2.82,
+  sides: 6,
+};
 
 export const MATERIALS = {
   wood: { id: 'wood', name: 'Bois', color: '#d7a15a' },
@@ -15,17 +31,18 @@ export const MATERIALS = {
 };
 
 export const PLACEABLES = {
-  bench: { id: 'bench', name: 'Banc', radius: 0.85, height: 0.5, jumpable: true },
+  bench: { id: 'bench', name: 'Banc', radius: 0.68, height: 0.5, jumpable: true, shape: 'box', hw: 0.66, hd: 0.22 },
   fence: { id: 'fence', name: 'Barrière', radius: 0.9, height: 0.85, jumpable: true },
   campfire: { id: 'campfire', name: 'Feu de camp', radius: 0.8, height: 0.42, jumpable: true },
   lamp: { id: 'lamp', name: 'Lampadaire', radius: 0.45, height: 1.8, jumpable: false },
   tent: { id: 'tent', name: 'Tente', radius: 1.15, height: 1.35, jumpable: false, shape: 'cone', baseHeight: 0, sides: 4, yawOffset: Math.PI / 4 },
-  cabin: { id: 'cabin', name: 'Cabane', radius: 1.75, height: 2.18, jumpable: false, shape: 'cone', baseHeight: 1.22, sides: 6, yawOffset: 0 },
+  cabin: { id: 'cabin', name: 'Cabane', radius: 2.42, height: 2.82, jumpable: false, shape: 'cabin', baseHeight: 1.92, sides: 6, yawOffset: 0 },
   dock: { id: 'dock', name: 'Ponton', radius: 1.2, height: 0.22, jumpable: true },
   feeder: { id: 'feeder', name: 'Mangeoire', radius: 0.75, height: 0.42, jumpable: true },
   flowers: { id: 'flowers', name: 'Parterre', radius: 0.7, height: 0.38, jumpable: true },
   chest: { id: 'chest', name: 'Coffre', radius: 0.7, height: 0.58, jumpable: true },
   seeds: { id: 'seeds', name: 'Graines', radius: 0.55, height: 0.22, jumpable: true },
+  bed: { id: 'bed', name: 'Lit', radius: 0.95, height: 0.46, jumpable: true, shape: 'box', hw: 0.58, hd: 0.96 },
 };
 
 export const RECIPES = [
@@ -40,6 +57,7 @@ export const RECIPES = [
   { id: 'flowers', name: 'Parterre', cost: { fiber: 2, berries: 2 } },
   { id: 'chest', name: 'Coffre', cost: { wood: 6, stone: 2 } },
   { id: 'seeds', name: 'Graines', cost: { fiber: 2, berries: 1 } },
+  { id: 'bed', name: 'Lit', cost: { wood: 5, fiber: 3 } },
 ];
 
 export const EMOTES = [
