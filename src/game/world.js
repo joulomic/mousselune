@@ -3,7 +3,9 @@ import { CABIN, CLEARING_RADIUS, DOCK_DECK, FOREST_CORE, PLACEABLES, POND, RESPA
 import { mulberry32, randRange } from './rng.js';
 import {
   createBush,
+  createClouds,
   createFireflies,
+  createGrassTuft,
   createGround,
   createMoon,
   createSun,
@@ -13,6 +15,7 @@ import {
   createStump,
   createTree,
   createWater,
+  createWildflower,
   terrainHeight,
 } from './meshes.js';
 
@@ -33,15 +36,17 @@ export function createWorld(scene) {
   const root = new THREE.Group();
   scene.add(root);
 
-  scene.background = new THREE.Color(0x8eb4d4);
-  scene.fog = new THREE.Fog(0x9eb8c8, 34, 108);
+  scene.background = new THREE.Color(0x9ec4de);
+  scene.fog = new THREE.Fog(0xb7d0dc, 38, 118);
 
   const sky = createSky();
   const moonMesh = createMoon();
   const sunMesh = createSun();
-  root.add(sky, moonMesh, sunMesh, createGround(), createWater());
+  const clouds = createClouds();
+  const water = createWater();
+  root.add(sky, clouds, moonMesh, sunMesh, createGround(), water);
 
-  const hemi = new THREE.HemisphereLight(0xd7e6f5, 0x4d6a40, 1.12);
+  const hemi = new THREE.HemisphereLight(0xe7f1fa, 0x5d7a48, 1.18);
   const sunLight = new THREE.DirectionalLight(0xfff1c8, 1.15);
   sunLight.position.set(22, 28, 14);
   sunLight.castShadow = true;
@@ -222,6 +227,27 @@ export function createWorld(scene) {
     addResource('wood', x, z, createTree(scale), 0.28 + scale * 0.22);
   });
 
+  const decorRng = mulberry32(WORLD_SEED + 91);
+  const flowerColors = [0xf2d36b, 0xf0a0b4, 0xf7f1e4, 0xd7a0ef];
+  for (let i = 0; i < 220; i += 1) {
+    const x = randRange(decorRng, -WORLD_SIZE / 2 + 3, WORLD_SIZE / 2 - 3);
+    const z = randRange(decorRng, -WORLD_SIZE / 2 + 3, WORLD_SIZE / 2 - 3);
+    if (inPond(x, z, 0.6)) continue;
+    const tuft = createGrassTuft(0.8 + decorRng() * 0.5);
+    tuft.position.set(x, terrainHeight(x, z), z);
+    tuft.rotation.y = decorRng() * Math.PI;
+    root.add(tuft);
+  }
+  for (let i = 0; i < 95; i += 1) {
+    const x = randRange(decorRng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+    const z = randRange(decorRng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
+    if (inPond(x, z, 0.8) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 2.2) continue;
+    const flower = createWildflower(flowerColors[Math.floor(decorRng() * flowerColors.length)]);
+    flower.position.set(x, terrainHeight(x, z), z);
+    flower.rotation.y = decorRng() * Math.PI;
+    root.add(flower);
+  }
+
   const placedGroup = new THREE.Group();
   root.add(placedGroup);
 
@@ -281,29 +307,35 @@ export function createWorld(scene) {
   function setDayNight(info) {
     const night = info?.night ?? 0;
     const dusk = info?.phase === 'dusk' || info?.phase === 'dawn' ? 1 - Math.abs((info.sun ?? 1) - 0.5) * 2 : 0;
-    const skyDay = 0x8eb4d4;
+    const skyDay = 0x9ec4de;
     const skyDusk = 0xd0896a;
     const skyNight = 0x1b2740;
-    const fogDay = 0x9eb8c8;
+    const fogDay = 0xb7d0dc;
     const fogDusk = 0xc49278;
     const fogNight = 0x243044;
+    const tintDay = 0xffffff;
+    const tintDusk = 0xffc4a4;
+    const tintNight = 0x6d82b0;
     let skyColor = mixColor(skyDay, skyNight, night);
     let fogColor = mixColor(fogDay, fogNight, night);
+    let skyTint = mixColor(tintDay, tintNight, night);
     if (dusk > 0.05) {
       skyColor = skyColor.lerp(new THREE.Color(skyDusk), dusk * 0.85);
       fogColor = fogColor.lerp(new THREE.Color(fogDusk), dusk * 0.8);
+      skyTint = skyTint.lerp(new THREE.Color(tintDusk), dusk * 0.8);
     }
-    sky.material.color.copy(skyColor);
+    sky.material.color.copy(skyTint);
     scene.background.copy(skyColor);
     scene.fog.color.copy(fogColor);
-    scene.fog.near = 34 - night * 6;
-    scene.fog.far = 108 - night * 18;
+    scene.fog.near = 38 - night * 6;
+    scene.fog.far = 118 - night * 18;
+    clouds.visible = night < 0.85;
 
-    hemi.intensity = 1.12 - night * 0.62;
-    hemi.color.copy(mixColor(0xd7e6f5, 0x8ea0c4, night));
-    sunLight.intensity = 0.12 + (info?.sun ?? 1) * 1.08;
+    hemi.intensity = 1.18 - night * 0.64;
+    hemi.color.copy(mixColor(0xe7f1fa, 0x8ea0c4, night));
+    sunLight.intensity = 0.12 + (info?.sun ?? 1) * 1.12;
     moonLight.intensity = 0.12 + night * 0.95;
-    warm.intensity = 0.18 + dusk * 0.22;
+    warm.intensity = 0.2 + dusk * 0.24;
 
     const sunAngle = ((info?.sun ?? 1) * 0.7 + 0.15) * Math.PI;
     sunLight.position.set(Math.cos(sunAngle) * 28, 10 + (info?.sun ?? 1) * 20, 16);
@@ -329,6 +361,8 @@ export function createWorld(scene) {
       positions.setX(i, base[i * 3] + Math.sin(time * 0.4 + i * 0.7) * 0.4);
     }
     positions.needsUpdate = true;
+    clouds.rotation.y = time * 0.008;
+    water.position.y = WATER_Y + Math.sin(time * 1.1) * 0.015;
     placedGroup.traverse((child) => {
       if (child.name === 'flame') {
         child.scale.y = 1 + Math.sin(time * 10) * 0.12;

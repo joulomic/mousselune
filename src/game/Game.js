@@ -90,6 +90,9 @@ export class Game {
     });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 210);
     this.world = createWorld(this.scene);
@@ -787,7 +790,13 @@ export class Game {
         this.player.update(dt, this.input, this.follow.state.yaw);
         const mouse = this.input.consumeMouse();
         const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
-        this.follow.update(this.player, mouse, { distance: insideCabin ? 4.5 : undefined });
+        this.follow.update(this.player, mouse, {
+          dt,
+          zoomIn: this.input.down('KeyI'),
+          zoomOut: this.input.down('KeyO'),
+          maxDistance: insideCabin ? 4.5 : undefined,
+          groundY: this.world.heightAt(this.player.state.x, this.player.state.z),
+        });
         this.cabinView();
         this.hideBlockingTrees();
         this.wildlife.blockPlayer(this.player.state);
@@ -800,7 +809,11 @@ export class Game {
         if (this.input.pressed('KeyE') || (this.selectedPlaceable && this.input.consumeClick())) this.interact();
       } else {
         const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
-        this.follow.update(this.player, { x: 0, y: 0 }, { distance: insideCabin ? 4.5 : undefined });
+        this.follow.update(this.player, { x: 0, y: 0 }, {
+          dt,
+          maxDistance: insideCabin ? 4.5 : undefined,
+          groundY: this.world.heightAt(this.player.state.x, this.player.state.z),
+        });
         this.cabinView();
         this.hideBlockingTrees();
       }

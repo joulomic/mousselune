@@ -22,7 +22,7 @@ export function terrainHeight(x, z) {
 }
 
 export function createGround() {
-  const geometry = new THREE.PlaneGeometry(112, 112, 72, 72);
+  const geometry = new THREE.PlaneGeometry(112, 112, 88, 88);
   geometry.rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
   const colors = [];
@@ -32,8 +32,16 @@ export function createGround() {
     const z = pos.getZ(i);
     const y = terrainHeight(x, z);
     pos.setY(i, y);
-    const moss = 0.42 + Math.sin(x * 0.3 + z * 0.2) * 0.05;
-    color.setHSL(0.29, 0.38, moss);
+    const patch = Math.sin(x * 0.19 + z * 0.11) * Math.cos(z * 0.16 - x * 0.07);
+    const moss = 0.36 + Math.sin(x * 0.3 + z * 0.2) * 0.05 + patch * 0.055;
+    const pondDist = Math.hypot(x - 15.5, z + 11.5);
+    if (pondDist < 8.1) {
+      const sand = Math.max(0, 1 - (pondDist - 5.5) / 2.6);
+      color.setHSL(0.11, 0.38, 0.5 + sand * 0.08);
+      color.lerp(new THREE.Color().setHSL(0.27, 0.46, moss), 1 - sand);
+    } else {
+      color.setHSL(0.27 + patch * 0.03, 0.48, moss);
+    }
     colors.push(color.r, color.g, color.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -47,26 +55,99 @@ export function createGround() {
 }
 
 export function createWater() {
+  const group = new THREE.Group();
+  const deep = new THREE.Mesh(
+    new THREE.CircleGeometry(6.05, 32),
+    new THREE.MeshLambertMaterial({ color: 0x3b86a4 }),
+  );
+  deep.rotation.x = -Math.PI / 2;
+  deep.position.y = -0.06;
   const mesh = new THREE.Mesh(
-    new THREE.CircleGeometry(6.05, 28),
+    new THREE.CircleGeometry(6.15, 32),
     new THREE.MeshLambertMaterial({
-      color: 0x4f93b5,
+      color: 0x67b7cf,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.7,
     }),
   );
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(15.5, WATER_Y, -11.5);
-  return mesh;
+  group.add(deep, mesh);
+  group.position.set(15.5, WATER_Y, -11.5);
+  group.name = 'water';
+  return group;
 }
 
 export function createSky() {
+  const geometry = new THREE.SphereGeometry(150, 24, 16);
+  const colors = [];
+  const color = new THREE.Color();
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i) / 150;
+    const t = Math.max(0, Math.min(1, (y + 0.08) / 0.95));
+    color.setHSL(0.58, 0.38 - t * 0.08, 0.72 - t * 0.22);
+    colors.push(color.r, color.g, color.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(150, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0x8eb4d4, side: THREE.BackSide }),
+    geometry,
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
   );
   mesh.name = 'sky';
   return mesh;
+}
+
+export function createClouds() {
+  const group = new THREE.Group();
+  const puff = (x, y, z, scale) => {
+    const cloud = new THREE.Group();
+    for (const [ox, oy, oz, s] of [[0, 0, 0, 1], [1.1, 0.1, 0.2, 0.75], [-1, 0.05, -0.15, 0.7], [0.3, 0.35, -0.3, 0.6]]) {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(1.5 * scale * s, 8, 8),
+        new THREE.MeshLambertMaterial({ color: 0xf7fbff, transparent: true, opacity: 0.88 }),
+      );
+      ball.position.set(ox * scale, oy * scale, oz * scale);
+      cloud.add(ball);
+    }
+    cloud.position.set(x, y, z);
+    group.add(cloud);
+  };
+  puff(-16, 13, -22, 1.5);
+  puff(14, 14, -28, 1.8);
+  puff(28, 12.5, 6, 1.3);
+  puff(-30, 13.5, 12, 1.6);
+  puff(4, 14.5, 26, 1.4);
+  puff(-8, 15, 8, 1.1);
+  group.name = 'clouds';
+  return group;
+}
+
+export function createGrassTuft(scale = 1) {
+  const group = new THREE.Group();
+  for (let i = 0; i < 4; i += 1) {
+    const blade = new THREE.Mesh(
+      new THREE.ConeGeometry(0.05 * scale, 0.42 * scale, 4),
+      lambert(i % 2 ? 0x6fbf63 : 0x5aa356),
+    );
+    const a = (i / 4) * Math.PI * 2;
+    blade.position.set(Math.cos(a) * 0.08 * scale, 0.2 * scale, Math.sin(a) * 0.08 * scale);
+    blade.rotation.z = Math.cos(a) * 0.25;
+    blade.rotation.x = Math.sin(a) * 0.25;
+    group.add(blade);
+  }
+  return group;
+}
+
+export function createWildflower(color = 0xf2d36b) {
+  const group = new THREE.Group();
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.3, 4), lambert(0x4f8a45));
+  stem.position.y = 0.15;
+  const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), lambert(color));
+  bloom.position.y = 0.32;
+  const heart = new THREE.Mesh(new THREE.SphereGeometry(0.034, 5, 5), lambert(0xfff1b0));
+  heart.position.y = 0.34;
+  group.add(stem, bloom, heart);
+  return group;
 }
 
 export function createMoon() {
@@ -121,7 +202,13 @@ export function createTree(scale = 1) {
   );
   crown2.position.set(0.28 * scale, 2.25 * scale, -0.1 * scale);
   crown2.castShadow = true;
-  group.add(trunk, crown, crown2);
+  const crown3 = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.52 * scale, 0),
+    lambert(0x8ed47a),
+  );
+  crown3.position.set(-0.32 * scale, 2.18 * scale, 0.22 * scale);
+  crown3.castShadow = true;
+  group.add(trunk, crown, crown2, crown3);
   group.userData.crown = [crown, crown2];
   group.userData.crownY = 1.95 * scale;
   group.userData.blockRadius = 1.45;
@@ -230,88 +317,212 @@ export function createCharacter({ tunic = 0x5b8f6a, hair = 0x3b2a22, skin = 0xf0
   return group;
 }
 
-function addLegs(group, color, y, spread, length) {
+function addEyes(group, y, z, spread, size = 0.028) {
+  const left = new THREE.Mesh(new THREE.SphereGeometry(size, 6, 6), lambert(0x241c18));
+  const right = left.clone();
+  left.position.set(-spread, y, z);
+  right.position.set(spread, y, z);
+  group.add(left, right);
+}
+
+function addLegs(group, color, y, spreadX, spreadZ, length, radius = 0.045) {
+  const legs = [];
   const positions = [
-    [-spread, y, spread],
-    [spread, y, spread],
-    [-spread, y, -spread],
-    [spread, y, -spread],
+    [-spreadX, spreadZ],
+    [spreadX, spreadZ],
+    [-spreadX, -spreadZ],
+    [spreadX, -spreadZ],
   ];
-  for (const [x, ly, z] of positions) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, length, 5), lambert(color));
-    leg.position.set(x, ly, z);
+  for (const [x, z] of positions) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.85, radius, length, 5), lambert(color));
+    leg.position.set(x, y, z);
     group.add(leg);
+    legs.push(leg);
   }
+  group.userData.legs = legs;
+  return legs;
+}
+
+function finishAnimal(group) {
+  group.traverse((child) => {
+    if (child.isMesh) child.castShadow = true;
+  });
+  return group;
 }
 
 export function createRabbit() {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lambert(0xefe4d4));
-  body.scale.set(1.15, 0.9, 1.35);
-  body.position.y = 0.24;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lambert(0xf4eadc));
-  head.position.set(0, 0.34, 0.22);
-  const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.18, 3, 6), lambert(0xf0d0c4));
+  const fur = lambert(0xd7c2a4);
+  const light = lambert(0xf4e6d2);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), fur);
+  body.scale.set(1.05, 0.95, 1.35);
+  body.position.set(0, 0.24, -0.02);
+  const haunchL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 7), fur);
+  const haunchR = haunchL.clone();
+  haunchL.position.set(-0.11, 0.16, -0.1);
+  haunchR.position.set(0.11, 0.16, -0.1);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 8), light);
+  head.position.set(0, 0.32, 0.2);
+  const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 7), light);
+  cheek.scale.set(1.3, 0.8, 1);
+  cheek.position.set(0, 0.28, 0.28);
+  const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.24, 3, 6), fur);
   const earR = earL.clone();
-  earL.position.set(-0.06, 0.54, 0.2);
-  earR.position.set(0.06, 0.54, 0.2);
-  group.add(body, head, earL, earR);
-  group.traverse((child) => {
-    if (child.isMesh) child.castShadow = true;
-  });
-  return group;
+  const innerL = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.16, 3, 5), lambert(0xf0b8b0));
+  const innerR = innerL.clone();
+  earL.position.set(-0.05, 0.54, 0.17);
+  earR.position.set(0.05, 0.54, 0.17);
+  innerL.position.set(-0.05, 0.54, 0.19);
+  innerR.position.set(0.05, 0.54, 0.19);
+  earL.rotation.z = 0.16;
+  earR.rotation.z = -0.16;
+  innerL.rotation.z = 0.16;
+  innerR.rotation.z = -0.16;
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), lambert(0xe08990));
+  nose.position.set(0, 0.3, 0.32);
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 7), lambert(0xf7f1e8));
+  tail.position.set(0, 0.2, -0.26);
+  const pawL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), fur);
+  const pawR = pawL.clone();
+  pawL.scale.set(1, 0.6, 1.4);
+  pawR.scale.set(1, 0.6, 1.4);
+  pawL.position.set(-0.08, 0.04, 0.1);
+  pawR.position.set(0.08, 0.04, 0.1);
+  const footL = pawL.clone();
+  const footR = pawR.clone();
+  footL.position.set(-0.1, 0.035, -0.14);
+  footR.position.set(0.1, 0.035, -0.14);
+  group.add(body, haunchL, haunchR, head, cheek, earL, earR, innerL, innerR, nose, tail, pawL, pawR, footL, footR);
+  addEyes(group, 0.35, 0.29, 0.055, 0.022);
+  group.userData.ears = [earL, earR, innerL, innerR];
+  group.userData.kind = 'rabbit';
+  return finishAnimal(group);
+}
+
+function createAntler(side) {
+  const antler = new THREE.Group();
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.3, 5), lambert(0xe6d3a4));
+  beam.position.y = 0.14;
+  beam.rotation.z = side * 0.38;
+  const tine = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.14, 5), lambert(0xe6d3a4));
+  tine.position.set(side * 0.07, 0.2, 0.02);
+  tine.rotation.z = side * 1.05;
+  antler.add(beam, tine);
+  return antler;
 }
 
 export function createDeer() {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.55, 4, 8), lambert(0xb07a4a));
-  body.rotation.z = Math.PI / 2;
-  body.position.y = 0.62;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), lambert(0xc08958));
-  head.position.set(0, 0.86, 0.42);
-  const antlerL = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.28, 4), lambert(0xe8d7b0));
-  const antlerR = antlerL.clone();
-  antlerL.position.set(-0.08, 1.08, 0.4);
-  antlerR.position.set(0.08, 1.08, 0.4);
-  group.add(body, head, antlerL, antlerR);
-  addLegs(group, 0x8a5a34, 0.28, 0.16, 0.5);
-  group.traverse((child) => {
-    if (child.isMesh) child.castShadow = true;
-  });
-  return group;
+  const coat = lambert(0xb57a48);
+  const dark = lambert(0x8d5a32);
+  const cream = lambert(0xf0e0c4);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.52, 4, 8), coat);
+  body.rotation.x = Math.PI / 2;
+  body.position.set(0, 0.64, -0.02);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), cream);
+  belly.scale.set(0.9, 0.7, 1.4);
+  belly.position.set(0, 0.5, 0.02);
+  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.22, 3, 6), coat);
+  neck.position.set(0, 0.86, 0.3);
+  neck.rotation.x = 0.7;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), coat);
+  head.scale.set(0.9, 0.85, 1.15);
+  head.position.set(0, 1.02, 0.46);
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 7), cream);
+  snout.scale.set(0.8, 0.7, 1.3);
+  snout.position.set(0, 0.96, 0.58);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), lambert(0x3a2a24));
+  nose.position.set(0, 0.96, 0.66);
+  const earL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 5), dark);
+  const earR = earL.clone();
+  earL.position.set(-0.1, 1.12, 0.42);
+  earR.position.set(0.1, 1.12, 0.42);
+  earL.rotation.z = 0.5;
+  earR.rotation.z = -0.5;
+  const antlerL = createAntler(-1);
+  const antlerR = createAntler(1);
+  antlerL.position.set(-0.07, 1.1, 0.44);
+  antlerR.position.set(0.07, 1.1, 0.44);
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), cream);
+  tail.position.set(0, 0.66, -0.4);
+  group.add(body, belly, neck, head, snout, nose, earL, earR, antlerL, antlerR, tail);
+  addEyes(group, 1.04, 0.54, 0.07, 0.024);
+  addLegs(group, 0x8d5a32, 0.28, 0.12, 0.2, 0.52, 0.04);
+  group.userData.kind = 'deer';
+  return finishAnimal(group);
 }
 
-export function createBird() {
+const BIRD_COLORS = [0x6aa0d8, 0xd9845a, 0xe0c15a, 0x7dba6a];
+
+export function createBird(variant = 0) {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), lambert(0x6aa0d8));
-  body.position.y = 0.16;
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 5), lambert(0xf0b24a));
+  const color = BIRD_COLORS[variant % BIRD_COLORS.length];
+  const bodyMat = lambert(color);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bodyMat);
+  body.scale.set(1, 0.9, 1.25);
+  body.position.set(0, 0.12, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), bodyMat);
+  head.position.set(0, 0.18, 0.12);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 5), lambert(0xf0b24a));
   beak.rotation.x = Math.PI / 2;
-  beak.position.set(0, 0.16, 0.14);
-  group.add(body, beak);
-  return group;
+  beak.position.set(0, 0.16, 0.2);
+  const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 7, 6), lambert(color));
+  const wingR = wingL.clone();
+  wingL.scale.set(1.5, 0.22, 0.7);
+  wingR.scale.set(1.5, 0.22, 0.7);
+  wingL.position.set(-0.12, 0.13, -0.01);
+  wingR.position.set(0.12, 0.13, -0.01);
+  wingL.userData.side = -1;
+  wingR.userData.side = 1;
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.14, 5), bodyMat);
+  tail.rotation.x = -Math.PI / 2;
+  tail.position.set(0, 0.11, -0.16);
+  group.add(body, head, beak, wingL, wingR, tail);
+  addEyes(group, 0.2, 0.17, 0.035, 0.016);
+  group.userData.wings = [wingL, wingR];
+  group.userData.kind = 'bird';
+  return finishAnimal(group);
 }
 
 export function createFox() {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.38, 4, 8), lambert(0xe07a3d));
-  body.rotation.z = Math.PI / 2;
-  body.position.y = 0.34;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lambert(0xe8884c));
-  head.position.set(0, 0.42, 0.32);
-  const earL = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), lambert(0xc45b28));
+  const coat = lambert(0xe07a3d);
+  const dark = lambert(0x3a2a24);
+  const cream = lambert(0xf3e0c4);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.4, 4, 8), coat);
+  body.rotation.x = Math.PI / 2;
+  body.position.set(0, 0.34, -0.02);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.12, 7, 7), cream);
+  chest.scale.set(0.85, 0.8, 1);
+  chest.position.set(0, 0.3, 0.16);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), coat);
+  head.position.set(0, 0.42, 0.3);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), cream);
+  snout.rotation.x = Math.PI / 2;
+  snout.position.set(0, 0.38, 0.44);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), dark);
+  nose.position.set(0, 0.38, 0.52);
+  const earL = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 5), coat);
   const earR = earL.clone();
-  earL.position.set(-0.07, 0.56, 0.3);
-  earR.position.set(0.07, 0.56, 0.3);
-  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.22, 3, 6), lambert(0xf0c8a0));
-  tail.rotation.x = 0.8;
-  tail.position.set(0, 0.38, -0.34);
-  group.add(body, head, earL, earR, tail);
-  addLegs(group, 0xc45b28, 0.16, 0.1, 0.28);
-  group.traverse((child) => {
-    if (child.isMesh) child.castShadow = true;
-  });
-  return group;
+  const tipL = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.06, 5), dark);
+  const tipR = tipL.clone();
+  earL.position.set(-0.07, 0.56, 0.28);
+  earR.position.set(0.07, 0.56, 0.28);
+  tipL.position.set(-0.07, 0.64, 0.28);
+  tipR.position.set(0.07, 0.64, 0.28);
+  earL.rotation.z = 0.18;
+  earR.rotation.z = -0.18;
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.28, 3, 6), coat);
+  tail.rotation.x = 0.95;
+  tail.position.set(0, 0.34, -0.36);
+  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 7), cream);
+  tailTip.position.set(0, 0.28, -0.52);
+  group.add(body, chest, head, snout, nose, earL, earR, tipL, tipR, tail, tailTip);
+  addEyes(group, 0.45, 0.38, 0.055, 0.022);
+  addLegs(group, 0x3a2a24, 0.15, 0.09, 0.16, 0.28, 0.035);
+  group.userData.kind = 'fox';
+  group.userData.tail = tail;
+  return finishAnimal(group);
 }
 
 export function createPlaceable(type) {
@@ -546,7 +757,7 @@ export function createGhost(type) {
   return ghost;
 }
 
-export function createFireflies(count = 40) {
+export function createFireflies(count = 58) {
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
     positions[i * 3] = (Math.random() - 0.5) * 84;
@@ -557,7 +768,7 @@ export function createFireflies(count = 40) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const points = new THREE.Points(
     geometry,
-    new THREE.PointsMaterial({ color: 0xf4e7a0, size: 0.12, transparent: true, opacity: 0.9 }),
+    new THREE.PointsMaterial({ color: 0xf4e7a0, size: 0.16, transparent: true, opacity: 0.9 }),
   );
   points.userData.base = positions.slice();
   return points;

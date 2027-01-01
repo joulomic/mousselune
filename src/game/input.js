@@ -12,6 +12,8 @@ const GAME_KEYS = new Set([
   'KeyE',
   'KeyC',
   'KeyR',
+  'KeyI',
+  'KeyO',
   'Space',
   'Escape',
   'Digit1',

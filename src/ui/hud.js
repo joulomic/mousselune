@@ -40,7 +40,7 @@ export function createHud(root, handlers) {
       <div class="emotes">
         ${EMOTES.map((emote) => `<button data-emote="${emote.id}" title="${emote.label}">${emote.icon}</button>`).join('')}
       </div>
-      <p class="controls">Flèches pour marcher · 1-9 pour choisir un objet · E ou clic pour poser</p>
+      <p class="controls">Flèches pour marcher · I pour se rapprocher · O pour s’éloigner · 1-9 pour choisir un objet</p>
     </div>
     <section id="craft-panel" class="overlay" hidden>
       <div class="panel craft-panel">
@@ -60,6 +60,7 @@ export function createHud(root, handlers) {
         <ul class="help-list">
           <li>Approche-toi d’un arbre, d’un caillou, d’un buisson ou de baies, puis appuie sur E. Les très grands arbres ne se coupent pas.</li>
           <li>Marche avec les flèches du clavier.</li>
+          <li>Bouge la souris pour regarder partout, même le ciel. Appuie sur I pour te rapprocher : si tu restes appuyé, tu passes en première personne. O fait l’inverse.</li>
           <li>Appuie sur Espace pour sauter par-dessus les souches, cailloux, fleurs et autres petits objets.</li>
           <li>Ouvre Fabriquer, crée un objet, puis appuie sur 1 à 9 pour le choisir.</li>
           <li>Regarde où poser l’objet. E ou un clic le pose, R le tourne, Échap annule. S’il est vert, ça passe.</li>
