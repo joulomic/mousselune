@@ -45,6 +45,7 @@ const OBJECT_PROMPTS = {
   flowers: 'Sentir les fleurs',
   fence: 'S’appuyer',
   bed: 'Dormir',
+  seeds: 'Regarder les graines',
 };
 
 export class Game {
@@ -338,6 +339,13 @@ export class Game {
     else this.player.showEmote(emote.icon);
   }
 
+  sameCabinSpace(x, z) {
+    const here = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y);
+    if (!here) return true;
+    const there = this.world.cabinAt(x, z, 0);
+    return Boolean(there && there.placedId === here.placedId);
+  }
+
   nearestPlaced() {
     let best = null;
     let bestDist = 2.3;
@@ -345,6 +353,7 @@ export class Game {
     for (const item of this.placed) {
       if (item.type === 'cabin') continue;
       if (!OBJECT_PROMPTS[item.type] && item.type !== 'seeds') continue;
+      if (!this.sameCabinSpace(item.x, item.z)) continue;
       const dist = Math.hypot(item.x - this.player.state.x, item.z - this.player.state.z);
       if (dist < bestDist) {
         best = item;
@@ -362,6 +371,7 @@ export class Game {
     let bestDist = 2.7;
     for (const resource of this.world.resources) {
       if (!resource.available || !resource.harvestable || resource.sheltered) continue;
+      if (!this.sameCabinSpace(resource.x, resource.z)) continue;
       const dist = Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z);
       if (dist < bestDist) {
         best = resource;
@@ -372,29 +382,59 @@ export class Game {
   }
 
   cabinView() {
-    const inside = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
     for (const item of this.placed) {
       if (item.type !== 'cabin' || !item.mesh) continue;
-      const playerInside = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y)?.placedId === item.id;
       item.mesh.traverse((child) => {
-        if (child.userData.cabinPart === 'roof') {
-          child.visible = !playerInside;
-          return;
-        }
-        if (child.userData.cabinPart !== 'wall') return;
-        if (!playerInside) {
-          child.visible = true;
-          return;
-        }
-        const faceYaw = (item.rot || 0) + (child.userData.faceYaw || 0);
-        const outX = Math.sin(faceYaw);
-        const outZ = Math.cos(faceYaw);
-        const toCamX = this.camera.position.x - item.x;
-        const toCamZ = this.camera.position.z - item.z;
-        child.visible = outX * toCamX + outZ * toCamZ <= 0.05;
+        if (child.userData.cabinPart) child.visible = true;
       });
     }
-    return inside;
+    return this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+  }
+
+  containCabinCamera(camera) {
+    const cabin = this.world.cabinAt(this.player.state.x, this.player.state.z, this.player.state.y);
+    if (!cabin) return;
+    const inner = (cabin.innerR || 1.9) - 0.18;
+    const ceiling = Math.min((cabin.baseHeight || 1.92) - 0.14, this.player.mesh.position.y + 1.52);
+    const floor = 1.05;
+    const playerX = this.player.mesh.position.x;
+    const playerZ = this.player.mesh.position.z;
+    camera.position.y = Math.max(floor, Math.min(ceiling, camera.position.y));
+    const outside = () => Math.hypot(camera.position.x - cabin.x, camera.position.z - cabin.z) > inner;
+    if (!outside()) return;
+    const startX = camera.position.x;
+    const startZ = camera.position.z;
+    for (let i = 1; i <= 24; i += 1) {
+      const t = i / 24;
+      camera.position.x = startX + (playerX - startX) * t;
+      camera.position.z = startZ + (playerZ - startZ) * t;
+      if (!outside()) return;
+    }
+    camera.position.x = playerX;
+    camera.position.z = playerZ;
+  }
+
+  containCamera(camera, state = {}) {
+    const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+    if (insideCabin) {
+      if (!state.firstPerson) {
+        camera.position.set(
+          this.player.mesh.position.x,
+          this.player.mesh.position.y + 1.22,
+          this.player.mesh.position.z,
+        );
+        this.player.mesh.visible = false;
+      }
+      this.containCabinCamera(camera);
+      return;
+    }
+    if (state.firstPerson) return;
+    this.world.pullCameraClear(
+      camera,
+      this.player.mesh.position.x,
+      this.player.mesh.position.y + 1.18,
+      this.player.mesh.position.z,
+    );
   }
 
   hideBlockingTrees() {
@@ -426,16 +466,18 @@ export class Game {
     if (this.selectedPlaceable) return { type: 'place' };
     if (!this.canReachGround()) return null;
     const animal = this.wildlife.nearest(this.player.state.x, this.player.state.z);
+    const nearbyAnimal = animal && this.sameCabinSpace(animal.x, animal.z) ? animal : null;
     const resource = this.nearestResource();
     const placed = this.nearestPlaced();
     const pondDist = this.world.pondDistance(this.player.state.x, this.player.state.z);
-    const nearPond = pondDist < 8.1;
+    const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
+    const nearPond = !insideCabin && pondDist < 8.1;
     const resourceDist = resource
       ? Math.hypot(resource.x - this.player.state.x, resource.z - this.player.state.z)
       : Infinity;
     if (placed && placed.dist <= resourceDist) return { type: 'object', item: placed.item };
     if (resource) return { type: 'resource', resource };
-    if (animal) return { type: 'animal', animal };
+    if (nearbyAnimal) return { type: 'animal', animal: nearbyAnimal };
     if (nearPond) return { type: 'pond' };
     return null;
   }
@@ -540,8 +582,12 @@ export class Game {
       this.persist();
       return;
     }
-    if (item.type === 'flowers') {
+    if (item.type === 'flowers' || (item.type === 'seeds' && item.grown)) {
       this.hud.toast('Les fleurs sentent bon.');
+      return;
+    }
+    if (item.type === 'seeds') {
+      this.hud.toast('Les graines poussent doucement.');
     }
   }
 
@@ -794,8 +840,9 @@ export class Game {
           dt,
           zoomIn: this.input.down('KeyI'),
           zoomOut: this.input.down('KeyO'),
-          maxDistance: insideCabin ? 4.5 : undefined,
+          maxDistance: insideCabin ? 2.4 : undefined,
           groundY: this.world.heightAt(this.player.state.x, this.player.state.z),
+          contain: (camera, state) => this.containCamera(camera, state),
         });
         this.cabinView();
         this.hideBlockingTrees();
@@ -811,8 +858,9 @@ export class Game {
         const insideCabin = this.world.insideCabin(this.player.state.x, this.player.state.z, this.player.state.y);
         this.follow.update(this.player, { x: 0, y: 0 }, {
           dt,
-          maxDistance: insideCabin ? 4.5 : undefined,
+          maxDistance: insideCabin ? 2.4 : undefined,
           groundY: this.world.heightAt(this.player.state.x, this.player.state.z),
+          contain: (camera, state) => this.containCamera(camera, state),
         });
         this.cabinView();
         this.hideBlockingTrees();
@@ -837,7 +885,9 @@ export class Game {
           ? 'Faire griller un poisson'
           : target.item.type === 'bed'
             ? (cycleInfo(this.dayTime).canSleep ? 'Dormir' : 'Il fait encore jour')
-            : OBJECT_PROMPTS[target.item.type];
+            : target.item.type === 'seeds' && target.item.grown
+              ? OBJECT_PROMPTS.flowers
+              : OBJECT_PROMPTS[target.item.type];
         this.hud.setPrompt(`E · ${label}`);
         this.highlight.position.set(target.item.x, this.world.heightAt(target.item.x, target.item.z) + 0.05, target.item.z);
         this.highlight.visible = true;

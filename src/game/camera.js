@@ -56,21 +56,28 @@ export function createFollowCamera(camera) {
 
     if (state.firstPerson) {
       camera.position.set(player.mesh.position.x, headY, player.mesh.position.z);
-      const look = lookFrom(state.yaw, state.pitch, 8);
-      camera.lookAt(camera.position.x + look.x, camera.position.y + look.y, camera.position.z + look.z);
-      return state;
+    } else {
+      const distance = Math.min(state.distance, view.maxDistance ?? state.distance);
+      const horizontal = Math.cos(state.pitch) * distance;
+      const groundY = view.groundY ?? 0;
+      const camY = Math.max(groundY + 0.42, headY + Math.sin(state.pitch) * distance);
+      camera.position.set(
+        player.mesh.position.x + Math.sin(state.yaw) * horizontal,
+        camY,
+        player.mesh.position.z + Math.cos(state.yaw) * horizontal,
+      );
     }
 
-    const distance = Math.min(state.distance, view.maxDistance ?? state.distance);
-    const horizontal = Math.cos(state.pitch) * distance;
-    const groundY = view.groundY ?? 0;
-    const camY = Math.max(groundY + 0.42, headY + Math.sin(state.pitch) * distance);
-    camera.position.set(
-      player.mesh.position.x + Math.sin(state.yaw) * horizontal,
-      camY,
-      player.mesh.position.z + Math.cos(state.yaw) * horizontal,
-    );
-    const look = lookFrom(state.yaw, state.pitch, 10);
+    if (typeof view.contain === 'function') view.contain(camera, state);
+    if (!state.firstPerson) {
+      const close = Math.hypot(
+        camera.position.x - player.mesh.position.x,
+        camera.position.z - player.mesh.position.z,
+      ) < 0.55;
+      if (close) player.mesh.visible = false;
+    }
+
+    const look = lookFrom(state.yaw, state.pitch, state.firstPerson ? 8 : 10);
     camera.lookAt(camera.position.x + look.x, camera.position.y + look.y, camera.position.z + look.z);
     return state;
   }

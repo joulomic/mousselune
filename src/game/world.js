@@ -437,6 +437,52 @@ export function createWorld(scene) {
     return colliders.find((collider) => collider.shape === 'cabin' && insideCabin(collider, x, z, y)) || null;
   }
 
+  function cabinBlocksCamera(collider, x, y, z, pad = 0.1) {
+    const dist = Math.hypot(x - collider.x, z - collider.z);
+    const wallTop = (collider.wallHeight || CABIN.wallHeight) + 0.04;
+    const outer = (collider.outerR || CABIN.apothem + CABIN.thickness / 2) + pad;
+    if (dist < outer && y < wallTop && y > -0.15) return true;
+    const roofR = (collider.r || CABIN.roofRadius) + pad;
+    if (dist >= roofR || y < (collider.baseHeight || CABIN.roofBase) - 0.18) return false;
+    const roof = coneHeight(collider, dist, collider.r || CABIN.roofRadius);
+    return y < roof + 0.05;
+  }
+
+  function coneBlocksCamera(collider, x, y, z, pad = 0.08) {
+    const dx = x - collider.x;
+    const dz = z - collider.z;
+    const dist = Math.hypot(dx, dz);
+    const face = coneFaceRadius(collider, dx, dz) + pad;
+    if (dist >= face || y < 0.04) return false;
+    return y < coneHeight(collider, Math.min(dist, face), face) + 0.04;
+  }
+
+  function cameraBlocked(x, y, z) {
+    for (const collider of colliders) {
+      if (collider.shape === 'cabin' && cabinBlocksCamera(collider, x, y, z)) return true;
+      if (collider.shape === 'cone' && coneBlocksCamera(collider, x, y, z)) return true;
+    }
+    return false;
+  }
+
+  function pullCameraClear(camera, targetX, targetY, targetZ) {
+    if (!cameraBlocked(camera.position.x, camera.position.y, camera.position.z)) return;
+    const startX = camera.position.x;
+    const startY = camera.position.y;
+    const startZ = camera.position.z;
+    for (let i = 1; i <= 24; i += 1) {
+      const t = i / 24;
+      const x = startX + (targetX - startX) * t;
+      const y = startY + (targetY - startY) * t;
+      const z = startZ + (targetZ - startZ) * t;
+      if (!cameraBlocked(x, y, z)) {
+        camera.position.set(x, y, z);
+        return;
+      }
+    }
+    camera.position.set(targetX, targetY, targetZ);
+  }
+
   function insideCabin(collider, x, z, y = 0, pad = 0.02) {
     if (!collider || collider.shape !== 'cabin') return false;
     if (y >= (collider.baseHeight || CABIN.roofBase) - 0.28) return false;
@@ -756,6 +802,8 @@ export function createWorld(scene) {
     cabinDoorNear(x, z) {
       return colliders.find((collider) => collider.shape === 'cabin' && nearCabinDoor(collider, x, z)) || null;
     },
+    cameraBlocked,
+    pullCameraClear,
     pondDistance(x, z) {
       return Math.hypot(x - POND.x, z - POND.z);
     },
