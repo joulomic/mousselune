@@ -17,7 +17,7 @@ Ouvre l’URL affichée.
 - Souris : regarder partout, même le ciel. En revenant dans le jeu, la visée se remet toute seule.
 - I : se rapprocher. Si tu restes appuyé, tu passes en première personne.
 - O : s’éloigner, ou revenir derrière le personnage.
-- E : ramasser, nourrir, pêcher, poser
+- E : ramasser, cueillir une fleur, nourrir, pêcher, poser
 - C : fabriquer
 - 1 à 9 : choisir un objet fabriqué
 - R : tourner un objet

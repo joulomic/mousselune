@@ -125,6 +125,11 @@ export function createWorld(scene) {
       collider.jumpable = !resource.available;
       return;
     }
+    if (resource.kind === 'flower') {
+      collider.height = 0.32;
+      collider.jumpable = true;
+      return;
+    }
     collider.height = resource.kind === 'stone' ? 0.52 : 0.68;
     collider.jumpable = true;
   }
@@ -243,9 +248,8 @@ export function createWorld(scene) {
     const z = randRange(decorRng, -WORLD_SIZE / 2 + 4, WORLD_SIZE / 2 - 4);
     if (inPond(x, z, 0.8) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 2.2) continue;
     const flower = createWildflower(flowerColors[Math.floor(decorRng() * flowerColors.length)]);
-    flower.position.set(x, terrainHeight(x, z), z);
     flower.rotation.y = decorRng() * Math.PI;
-    root.add(flower);
+    addResource('flower', x, z, flower, 0.2);
   }
 
   const placedGroup = new THREE.Group();

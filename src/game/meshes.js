@@ -146,7 +146,10 @@ export function createWildflower(color = 0xf2d36b) {
   bloom.position.y = 0.32;
   const heart = new THREE.Mesh(new THREE.SphereGeometry(0.034, 5, 5), lambert(0xfff1b0));
   heart.position.y = 0.34;
-  group.add(stem, bloom, heart);
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.045, 5, 5), lambert(0x6fbf63));
+  leaf.scale.set(1.4, 0.35, 0.7);
+  leaf.position.set(0.05, 0.16, 0.02);
+  group.add(stem, bloom, heart, leaf);
   return group;
 }
 
@@ -313,7 +316,11 @@ export function createCharacter({ tunic = 0x5b8f6a, hair = 0x3b2a22, skin = 0xf0
   legR.position.set(0.12, 0.28, 0);
   group.add(body, head, hairMesh, eyeL, eyeR, armL, armR, legL, legR);
   group.userData.legs = [legL, legR];
+  group.userData.arms = [armL, armR];
   group.userData.body = body;
+  group.userData.head = head;
+  group.userData.hair = hairMesh;
+  group.userData.eyes = [eyeL, eyeR];
   return group;
 }
 
@@ -585,16 +592,22 @@ export function createPlaceable(type) {
   } else if (type === 'cabin') {
     const { apothem, thickness, wallHeight, doorWidth, doorHeight, roofRadius, roofBase, roofHeight, sides } = CABIN;
     const faceWidth = 2 * apothem * Math.tan(Math.PI / sides);
-    const wallMat = lambert(0xc9a06a);
+    const wallMat = lambert(0xd4a56c);
+    const plankMat = lambert(0xc49258);
     const trimMat = lambert(0x6a3e28);
+    const darkWood = lambert(0x5a3424);
+    const stoneMat = lambert(0x9aa3a0);
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(apothem + 0.01, apothem + 0.01, 0.07, sides),
-      lambert(0xb88858),
+      lambert(0xc49662),
     );
     floor.position.y = 0.035;
     floor.rotation.y = Math.PI / sides;
     floor.name = 'cabin-floor';
-    group.add(floor);
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.02, 10), lambert(0xc46b62));
+    rug.position.y = 0.08;
+    rug.name = 'cabin-rug';
+    group.add(floor, rug);
 
     const markWall = (mesh, faceYaw) => {
       mesh.name = 'cabin-wall';
@@ -605,6 +618,13 @@ export function createPlaceable(type) {
 
     for (let i = 0; i < sides; i += 1) {
       const theta = (i / sides) * Math.PI * 2;
+      const corner = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallHeight + 0.04, 0.16), darkWood);
+      corner.position.set(Math.sin(theta + Math.PI / sides) * (apothem + 0.02), wallHeight / 2, Math.cos(theta + Math.PI / sides) * (apothem + 0.02));
+      markWall(corner, theta);
+      const stone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.22), stoneMat);
+      stone.position.set(Math.sin(theta + Math.PI / sides) * (apothem + 0.08), 0.08, Math.cos(theta + Math.PI / sides) * (apothem + 0.08));
+      stone.rotation.y = theta;
+      group.add(stone);
       if (i === 0) {
         const postW = Math.max(0.28, (faceWidth - doorWidth) / 2);
         const left = new THREE.Mesh(new THREE.BoxGeometry(postW, wallHeight, thickness), wallMat);
@@ -618,40 +638,86 @@ export function createPlaceable(type) {
         const frameR = frameL.clone();
         frameL.position.set(-doorWidth / 2, doorHeight / 2, apothem);
         frameR.position.set(doorWidth / 2, doorHeight / 2, apothem);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(doorWidth - 0.08, doorHeight - 0.06, 0.05), plankMat);
+        door.position.set(0.02, doorHeight / 2 - 0.02, apothem + 0.02);
+        door.rotation.y = -0.55;
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), lambert(0xe0c070));
+        knob.position.set(0.28, doorHeight / 2, apothem + 0.12);
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.34), stoneMat);
+        step.position.set(0, 0.04, apothem + 0.28);
         markWall(left, 0);
         markWall(right, 0);
         markWall(lintel, 0);
         markWall(frameL, 0);
         markWall(frameR, 0);
+        markWall(door, 0);
+        markWall(knob, 0);
+        group.add(step);
       } else {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(faceWidth + 0.05, wallHeight, thickness), wallMat);
         wall.position.set(Math.sin(theta) * apothem, wallHeight / 2, Math.cos(theta) * apothem);
         wall.rotation.y = theta;
         markWall(wall, theta);
-        if (i === 3) {
-          const windowMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(0.46, 0.4, 0.05),
-            lambert(0x9fd4ef),
-          );
-          windowMesh.position.set(
-            Math.sin(theta) * (apothem + thickness / 2 + 0.02),
-            1.18,
-            Math.cos(theta) * (apothem + thickness / 2 + 0.02),
-          );
+        const band = new THREE.Mesh(new THREE.BoxGeometry(faceWidth + 0.02, 0.08, thickness + 0.02), plankMat);
+        band.position.set(Math.sin(theta) * apothem, 0.22, Math.cos(theta) * apothem);
+        band.rotation.y = theta;
+        markWall(band, theta);
+        if (i !== 0) {
+          const wx = Math.sin(theta) * (apothem + thickness / 2 + 0.02);
+          const wz = Math.cos(theta) * (apothem + thickness / 2 + 0.02);
+          const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.05), lambert(0x9fd4ef));
+          windowMesh.position.set(wx, 1.18, wz);
           windowMesh.rotation.y = theta;
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.04), trimMat);
+          frame.position.set(wx, 1.18, wz);
+          frame.rotation.y = theta;
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.16), darkWood);
+          box.position.set(
+            Math.sin(theta) * (apothem + thickness / 2 + 0.12),
+            0.9,
+            Math.cos(theta) * (apothem + thickness / 2 + 0.12),
+          );
+          box.rotation.y = theta;
           markWall(windowMesh, theta);
+          markWall(frame, theta);
+          markWall(box, theta);
+          for (let f = 0; f < 3; f += 1) {
+            const bloom = new THREE.Mesh(
+              new THREE.SphereGeometry(0.045, 5, 5),
+              lambert([0xef6b86, 0xf0d36a, 0xf4f0e4][f]),
+            );
+            bloom.position.set(
+              Math.sin(theta) * (apothem + thickness / 2 + 0.12) + Math.cos(theta) * (f - 1) * 0.12,
+              1.0,
+              Math.cos(theta) * (apothem + thickness / 2 + 0.12) - Math.sin(theta) * (f - 1) * 0.12,
+            );
+            markWall(bloom, theta);
+          }
         }
       }
     }
 
     const roof = new THREE.Mesh(
       new THREE.ConeGeometry(roofRadius, roofHeight - roofBase, sides),
-      lambert(0x8a4e38, { side: THREE.DoubleSide }),
+      lambert(0x8f4a36, { side: THREE.DoubleSide }),
     );
     roof.position.y = (roofBase + roofHeight) / 2;
     roof.rotation.y = Math.PI / sides;
     roof.name = 'cabin-roof';
     roof.userData.cabinPart = 'roof';
+    const ridge = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), lambert(0x6e3828));
+    ridge.position.y = roofHeight - 0.02;
+    ridge.userData.cabinPart = 'roof';
+    const moss = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), lambert(0x6f9a52));
+    moss.scale.set(1.4, 0.35, 1);
+    moss.position.set(0.7, roofBase + 0.28, 0.35);
+    moss.userData.cabinPart = 'roof';
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.28), stoneMat);
+    chimney.position.set(-0.72, roofBase + 0.42, -0.18);
+    chimney.userData.cabinPart = 'roof';
+    const chimneyTop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.36), lambert(0x7d8684));
+    chimneyTop.position.set(-0.72, roofBase + 0.8, -0.18);
+    chimneyTop.userData.cabinPart = 'roof';
     const ceiling = new THREE.Mesh(
       new THREE.CylinderGeometry(apothem + 0.02, apothem + 0.02, 0.08, sides),
       lambert(0x7a4634, { side: THREE.DoubleSide }),
@@ -660,10 +726,16 @@ export function createPlaceable(type) {
     ceiling.rotation.y = Math.PI / sides;
     ceiling.name = 'cabin-ceiling';
     ceiling.userData.cabinPart = 'roof';
-    const light = new THREE.PointLight(0xffd7a1, 0.9, 7.5, 2);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(apothem * 1.6, 0.08, 0.1), darkWood);
+    beam.position.y = roofBase - 0.1;
+    beam.userData.cabinPart = 'roof';
+    const light = new THREE.PointLight(0xffd7a1, 0.95, 7.5, 2);
     light.position.y = 1.48;
     light.name = 'cabin-light';
-    group.add(roof, ceiling, light);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), lambert(0xffe2a8));
+    lantern.position.y = 1.52;
+    lantern.name = 'cabin-lantern';
+    group.add(roof, ridge, moss, chimney, chimneyTop, ceiling, beam, light, lantern);
   } else if (type === 'dock') {
     const plank = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 2.4), lambert(0xc48a4a));
     plank.position.y = 0.12;
@@ -685,6 +757,8 @@ export function createPlaceable(type) {
       const a = (i / 6) * Math.PI * 2;
       stem.position.set(Math.cos(a) * 0.22, 0.2, Math.sin(a) * 0.22);
       bloom.position.set(Math.cos(a) * 0.22, 0.36, Math.sin(a) * 0.22);
+      stem.userData.bloom = true;
+      bloom.userData.bloom = true;
       group.add(stem, bloom);
     }
   } else if (type === 'seeds') {

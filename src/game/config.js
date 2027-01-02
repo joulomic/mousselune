@@ -28,6 +28,7 @@ export const MATERIALS = {
   fiber: { id: 'fiber', name: 'Fibres', color: '#d5e08a' },
   berries: { id: 'berries', name: 'Baies', color: '#ef6b86' },
   fish: { id: 'fish', name: 'Poisson', color: '#7ec8e3' },
+  flower: { id: 'flower', name: 'Fleur', color: '#f0a0b4' },
 };
 
 export const PLACEABLES = {
@@ -93,7 +94,7 @@ export function syncHotbar(placeables, previous = []) {
   return next;
 }
 
-export const STORE_KEYS = ['wood', 'stone', 'fiber', 'berries', 'fish'];
+export const STORE_KEYS = ['wood', 'stone', 'fiber', 'berries', 'fish', 'flower'];
 
 export function emptyStorage() {
   return Object.fromEntries(STORE_KEYS.map((id) => [id, 0]));
@@ -106,6 +107,7 @@ export function emptyInventory() {
     fiber: 0,
     berries: 0,
     fish: 0,
+    flower: 0,
     placeables: Object.fromEntries(Object.keys(PLACEABLES).map((id) => [id, 0])),
   };
 }

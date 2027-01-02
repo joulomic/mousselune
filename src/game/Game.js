@@ -5,6 +5,7 @@ import {
   MATERIALS,
   PLACEABLES,
   RECIPES,
+  RESPAWN_MS,
   SEED_GROW_MS,
   SPAWN,
   STORE_KEYS,
@@ -31,6 +32,7 @@ const RESOURCE_LABELS = {
   stone: 'Ramasser une pierre',
   fiber: 'Ramasser des fibres',
   berries: 'Cueillir des baies',
+  flower: 'Cueillir une fleur',
 };
 
 const OBJECT_PROMPTS = {
@@ -42,7 +44,7 @@ const OBJECT_PROMPTS = {
   cabin: 'Se reposer',
   dock: 'Pêcher',
   feeder: 'Mettre des baies',
-  flowers: 'Sentir les fleurs',
+  flowers: 'Cueillir des fleurs',
   fence: 'S’appuyer',
   bed: 'Dormir',
   seeds: 'Regarder les graines',
@@ -197,6 +199,7 @@ export class Game {
     if (placed.type === 'lamp' && placed.lit !== false) placed.lit = true;
     if (placed.type === 'feeder') placed.bait = placed.bait || 0;
     this.applyLamp(placed);
+    this.refreshFlowerBed(placed);
     this.placed.push(placed);
     this.world.addPlacedCollider(placed);
   }
@@ -220,6 +223,19 @@ export class Game {
     lid.position.z = open ? -0.16 : 0;
   }
 
+  flowerBedReady(item) {
+    return !item.pickedAt || Date.now() >= item.pickedAt;
+  }
+
+  refreshFlowerBed(item) {
+    if (!item?.mesh) return;
+    if (item.type !== 'flowers' && !(item.type === 'seeds' && item.grown)) return;
+    const ready = this.flowerBedReady(item);
+    item.mesh.traverse((child) => {
+      if (child.userData.bloom) child.visible = ready;
+    });
+  }
+
   growSeeds() {
     const now = Date.now();
     let grew = false;
@@ -231,12 +247,20 @@ export class Game {
       item.mesh.position.set(item.x, this.world.heightAt(item.x, item.z), item.z);
       item.mesh.rotation.y = item.rot || 0;
       this.world.placedGroup.add(item.mesh);
+      this.refreshFlowerBed(item);
       grew = true;
     }
-    if (grew) {
-      this.hud.toast('Les graines ont poussé !');
-      this.persist();
+    let regrew = false;
+    for (const item of this.placed) {
+      if (item.pickedAt && now >= item.pickedAt) {
+        item.pickedAt = 0;
+        this.refreshFlowerBed(item);
+        regrew = true;
+      }
     }
+    if (grew) this.hud.toast('Les graines ont poussé !');
+    else if (regrew) this.hud.toast('Les fleurs ont repoussé.');
+    if (grew || regrew) this.persist();
   }
 
   resize() {
@@ -527,9 +551,18 @@ export class Game {
       this.openChest(item);
       return;
     }
-    if (item.type === 'bench' || item.type === 'fence') {
+    if (item.type === 'bench') {
       this.player.state.sitting = true;
-      this.hud.toast(item.type === 'bench' ? 'Tu t’assois sur le banc.' : 'Tu t’appuies sur la barrière.');
+      this.player.state.sitTarget = { x: item.x, z: item.z };
+      this.player.state.y = Math.max(this.player.state.y, 0.5);
+      this.player.state.yaw = (item.rot || 0) + Math.PI / 2;
+      this.hud.toast('Tu t’assois sur le banc.');
+      return;
+    }
+    if (item.type === 'fence') {
+      this.player.state.sitting = true;
+      this.player.state.sitTarget = null;
+      this.hud.toast('Tu t’appuies sur la barrière.');
       return;
     }
     if (item.type === 'campfire') {
@@ -583,7 +616,16 @@ export class Game {
       return;
     }
     if (item.type === 'flowers' || (item.type === 'seeds' && item.grown)) {
-      this.hud.toast('Les fleurs sentent bon.');
+      if (!this.flowerBedReady(item)) {
+        this.hud.toast('Les fleurs repoussent doucement.');
+        return;
+      }
+      item.pickedAt = Date.now() + RESPAWN_MS;
+      this.inventory.flower = (this.inventory.flower || 0) + 1;
+      this.refreshFlowerBed(item);
+      this.hud.toast('+1 fleur');
+      this.refreshHud();
+      this.persist();
       return;
     }
     if (item.type === 'seeds') {
@@ -787,7 +829,7 @@ export class Game {
     this.save.inventory = this.inventory;
     this.save.hotbar = this.hotbar;
     this.save.dayTime = this.dayTime;
-    this.save.placed = this.placed.map(({ id, type, x, z, rot, radius, grown, growAt, storage, lit, bait }) => ({
+    this.save.placed = this.placed.map(({ id, type, x, z, rot, radius, grown, growAt, storage, lit, bait, pickedAt }) => ({
       id,
       type,
       x,
@@ -799,6 +841,7 @@ export class Game {
       storage,
       lit,
       bait,
+      pickedAt,
     }));
     this.save.harvested = Object.fromEntries(
       this.world.resources.filter((resource) => resource.respawnAt).map((resource) => [resource.id, resource.respawnAt]),
@@ -885,9 +928,11 @@ export class Game {
           ? 'Faire griller un poisson'
           : target.item.type === 'bed'
             ? (cycleInfo(this.dayTime).canSleep ? 'Dormir' : 'Il fait encore jour')
-            : target.item.type === 'seeds' && target.item.grown
-              ? OBJECT_PROMPTS.flowers
-              : OBJECT_PROMPTS[target.item.type];
+            : (target.item.type === 'flowers' || (target.item.type === 'seeds' && target.item.grown))
+              ? (this.flowerBedReady(target.item) ? 'Cueillir des fleurs' : 'Les fleurs repoussent')
+              : target.item.type === 'seeds' && target.item.grown
+                ? OBJECT_PROMPTS.flowers
+                : OBJECT_PROMPTS[target.item.type];
         this.hud.setPrompt(`E · ${label}`);
         this.highlight.position.set(target.item.x, this.world.heightAt(target.item.x, target.item.z) + 0.05, target.item.z);
         this.highlight.visible = true;

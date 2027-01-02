@@ -58,13 +58,13 @@ export function createHud(root, handlers) {
           <button id="close-help" class="ghost">Fermer</button>
         </div>
         <ul class="help-list">
-          <li>Approche-toi d’un arbre, d’un caillou, d’un buisson ou de baies, puis appuie sur E. Les très grands arbres ne se coupent pas.</li>
+          <li>Approche-toi d’un arbre, d’un caillou, d’un buisson, de baies ou d’une fleur, puis appuie sur E. Les très grands arbres ne se coupent pas.</li>
           <li>Marche avec les flèches du clavier.</li>
           <li>Bouge la souris pour regarder partout, même le ciel. Appuie sur I pour te rapprocher : si tu restes appuyé, tu passes en première personne. O fait l’inverse.</li>
           <li>Appuie sur Espace pour sauter par-dessus les souches, cailloux, fleurs et autres petits objets.</li>
           <li>Ouvre Fabriquer, crée un objet, puis appuie sur 1 à 9 pour le choisir.</li>
           <li>Regarde où poser l’objet. E ou un clic le pose, R le tourne, Échap annule. S’il est vert, ça passe.</li>
-          <li>Près d’un objet posé, E sert à s’en servir : coffre, banc, feu, lampe…</li>
+          <li>Près d’un objet posé, E sert à s’en servir : coffre, banc, feu, lampe, fleurs…</li>
           <li>Entre dans la cabane par la porte. Dedans, tu peux poser des objets et te reposer.</li>
           <li>Le jour dure environ 22 minutes, la nuit 15 minutes. Fabrique un lit, pose-le, puis appuie sur E le soir pour dormir jusqu’au matin.</li>
           <li>Tu peux entrer dans le lac. Pose des pontons sur l’eau pour le traverser. Dans le lac ou près d’un ponton, E lance la pêche.</li>
@@ -141,7 +141,7 @@ export function createHud(root, handlers) {
   }
 
   function renderInventory(inventory, selected, hotbar = []) {
-    inventoryEl.innerHTML = ['wood', 'stone', 'fiber', 'berries', 'fish']
+    inventoryEl.innerHTML = ['wood', 'stone', 'fiber', 'berries', 'fish', 'flower']
       .map(
         (id) => `
         <div class="slot">
