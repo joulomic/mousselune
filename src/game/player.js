@@ -1,8 +1,8 @@
 import { createCharacter, createEmojiSprite } from './meshes.js';
-import { SPAWN } from './config.js';
+import { SPAWN, avatarLook } from './config.js';
 
 export function createPlayer(scene, world) {
-  const mesh = createCharacter({ tunic: 0x5b8f6a, hair: 0x3b2a22 });
+  let mesh = createCharacter(avatarLook());
   scene.add(mesh);
 
   const state = {
@@ -25,7 +25,7 @@ export function createPlayer(scene, world) {
     const drop = 0.2 * s;
     mesh.userData.body.position.y = 0.72 - drop;
     mesh.userData.head.position.y = 1.22 - drop;
-    mesh.userData.hair.position.y = 1.3 - drop;
+    mesh.userData.hair.position.y = (mesh.userData.hairBaseY || 0) - drop;
     mesh.userData.eyes[0].position.y = 1.24 - drop;
     mesh.userData.eyes[1].position.y = 1.24 - drop;
     mesh.userData.arms[0].position.y = 0.78 - drop;
@@ -63,6 +63,18 @@ export function createPlayer(scene, world) {
     state.emoteSprite = createEmojiSprite(icon);
     mesh.add(state.emoteSprite);
     state.emoteUntil = performance.now() + 1800;
+  }
+
+  function applyLook(avatar) {
+    const next = createCharacter(avatarLook(avatar));
+    next.position.copy(mesh.position);
+    next.rotation.copy(mesh.rotation);
+    next.visible = mesh.visible;
+    scene.remove(mesh);
+    mesh = next;
+    scene.add(mesh);
+    api.mesh = mesh;
+    syncMesh();
   }
 
   function update(dt, input, cameraYaw) {
@@ -152,5 +164,6 @@ export function createPlayer(scene, world) {
   }
 
   syncMesh();
-  return { mesh, state, update, setPose, showEmote };
+  const api = { mesh, state, update, setPose, showEmote, applyLook };
+  return api;
 }

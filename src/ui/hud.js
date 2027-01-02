@@ -1,4 +1,16 @@
-import { EMOTES, MATERIALS, PLACEABLES, RECIPES, STORE_KEYS, canAfford, formatCost } from '../game/config.js';
+import {
+  EMOTES,
+  HAIR_COLORS,
+  HAIR_STYLES,
+  MATERIALS,
+  OUTFITS,
+  PLACEABLES,
+  RECIPES,
+  STORE_KEYS,
+  canAfford,
+  formatCost,
+  normalizeAvatar,
+} from '../game/config.js';
 
 export function createHud(root, handlers) {
   root.innerHTML = `
@@ -9,10 +21,34 @@ export function createHud(root, handlers) {
         <p class="eyebrow">Forêt cosy à partager</p>
         <h1>Mousselune</h1>
         <p class="lead">Ramasse, fabrique, pose, et retrouve ta forêt plus tard.</p>
-        <label class="field">
+        <p id="hello-name" class="hello" hidden></p>
+        <label class="field" id="nickname-field">
           <span>Ton pseudo</span>
           <input id="nickname" maxlength="16" placeholder="Lune" />
         </label>
+        <div class="avatar-box">
+          <canvas id="avatar-preview" width="180" height="210"></canvas>
+          <div class="avatar-controls">
+            <div class="picker">
+              <span>Coiffure</span>
+              <button type="button" data-avatar="hairStyle" data-dir="-1">‹</button>
+              <strong id="hair-style-label"></strong>
+              <button type="button" data-avatar="hairStyle" data-dir="1">›</button>
+            </div>
+            <div class="picker">
+              <span>Cheveux</span>
+              <button type="button" data-avatar="hairColor" data-dir="-1">‹</button>
+              <strong id="hair-color-label"></strong>
+              <button type="button" data-avatar="hairColor" data-dir="1">›</button>
+            </div>
+            <div class="picker">
+              <span>Vêtements</span>
+              <button type="button" data-avatar="outfit" data-dir="-1">‹</button>
+              <strong id="outfit-label"></strong>
+              <button type="button" data-avatar="outfit" data-dir="1">›</button>
+            </div>
+          </div>
+        </div>
         <div class="row">
           <button id="play-btn" class="primary">Entrer dans la forêt</button>
           <button id="new-btn" class="ghost" hidden>Nouveau monde</button>
@@ -91,8 +127,13 @@ export function createHud(root, handlers) {
   const title = root.querySelector('#title-screen');
   const hud = root.querySelector('#hud');
   const nicknameInput = root.querySelector('#nickname');
+  const nicknameField = root.querySelector('#nickname-field');
+  const helloName = root.querySelector('#hello-name');
   const playBtn = root.querySelector('#play-btn');
   const newBtn = root.querySelector('#new-btn');
+  const previewCanvas = root.querySelector('#avatar-preview');
+  let avatar = normalizeAvatar();
+  let savedNickname = '';
   const playerName = root.querySelector('#player-name');
   const dayLabel = root.querySelector('#day-label');
   const inventoryEl = root.querySelector('#inventory');
@@ -106,8 +147,25 @@ export function createHud(root, handlers) {
   const fishBanner = root.querySelector('#fish-banner');
   const toasts = root.querySelector('#toasts');
 
-  playBtn.addEventListener('click', () => handlers.onPlay(nicknameInput.value.trim(), false));
-  newBtn.addEventListener('click', () => handlers.onPlay(nicknameInput.value.trim(), true));
+  function cycleAvatar(key, dir) {
+    const list = key === 'hairStyle' ? HAIR_STYLES : key === 'hairColor' ? HAIR_COLORS : OUTFITS;
+    const index = Math.max(0, list.findIndex((item) => item.id === avatar[key]));
+    avatar = normalizeAvatar({ ...avatar, [key]: list[(index + dir + list.length) % list.length].id });
+    renderAvatarLabels();
+    handlers.onAvatar?.(avatar);
+  }
+
+  function renderAvatarLabels() {
+    root.querySelector('#hair-style-label').textContent = HAIR_STYLES.find((item) => item.id === avatar.hairStyle)?.name || '';
+    root.querySelector('#hair-color-label').textContent = HAIR_COLORS.find((item) => item.id === avatar.hairColor)?.name || '';
+    root.querySelector('#outfit-label').textContent = OUTFITS.find((item) => item.id === avatar.outfit)?.name || '';
+  }
+
+  playBtn.addEventListener('click', () => handlers.onPlay(savedNickname || nicknameInput.value.trim(), false, avatar));
+  newBtn.addEventListener('click', () => handlers.onPlay(savedNickname || nicknameInput.value.trim(), true, avatar));
+  root.querySelectorAll('[data-avatar]').forEach((button) => {
+    button.addEventListener('click', () => cycleAvatar(button.dataset.avatar, Number(button.dataset.dir)));
+  });
   root.querySelector('#craft-btn').addEventListener('click', () => handlers.onToggleCraft());
   root.querySelector('#close-craft').addEventListener('click', () => handlers.onToggleCraft(false));
   root.querySelector('#help-btn').addEventListener('click', () => handlers.onToggleHelp(true));
@@ -127,7 +185,15 @@ export function createHud(root, handlers) {
     setReticle(false);
     newBtn.hidden = !save;
     playBtn.textContent = save ? 'Reprendre' : 'Entrer dans la forêt';
-    nicknameInput.value = save?.nickname || nicknameInput.value || '';
+    savedNickname = save?.nickname || '';
+    const named = Boolean(savedNickname);
+    nicknameField.hidden = named;
+    helloName.hidden = !named;
+    helloName.textContent = named ? `Salut ${savedNickname} !` : '';
+    nicknameInput.value = savedNickname || nicknameInput.value || '';
+    avatar = normalizeAvatar(save?.avatar || avatar);
+    renderAvatarLabels();
+    handlers.onAvatar?.(avatar);
   }
 
   function showGame(nickname) {
@@ -244,8 +310,12 @@ export function createHud(root, handlers) {
     setTimeout(() => item.remove(), 2200);
   }
 
+  renderAvatarLabels();
+
   return {
     canvas,
+    previewCanvas,
+    getAvatar: () => avatar,
     setReticle,
     showTitle,
     showGame,

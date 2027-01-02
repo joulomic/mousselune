@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Ouvre l’URL affichée.
+Ouvre l’URL affichée. Tu écris ton pseudo une seule fois. Sur l’écran d’accueil, tu peux changer ta coiffure et tes vêtements.
 
 ## Contrôles
 

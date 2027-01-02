@@ -1,4 +1,4 @@
-import { SAVE_KEY, emptyHotbar, emptyInventory } from './config.js';
+import { DEFAULT_AVATAR, SAVE_KEY, emptyHotbar, emptyInventory, normalizeAvatar } from './config.js';
 
 export function loadSave() {
   try {
@@ -20,10 +20,11 @@ export function clearSave() {
   localStorage.removeItem(SAVE_KEY);
 }
 
-export function createNewSave(nickname) {
+export function createNewSave(nickname, avatar = DEFAULT_AVATAR) {
   return {
     version: 1,
     nickname,
+    avatar: normalizeAvatar(avatar),
     player: { x: 0, z: 2.4, yaw: 0 },
     inventory: emptyInventory(),
     hotbar: emptyHotbar(),

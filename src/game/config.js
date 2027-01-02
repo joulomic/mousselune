@@ -22,6 +22,58 @@ export const CABIN = {
   sides: 6,
 };
 
+export const HAIR_STYLES = [
+  { id: 'court', name: 'Court' },
+  { id: 'couettes', name: 'Couettes' },
+  { id: 'long', name: 'Long' },
+  { id: 'ebouriffe', name: 'Ébouriffé' },
+  { id: 'frange', name: 'Frange' },
+  { id: 'chignon', name: 'Chignon' },
+];
+
+export const HAIR_COLORS = [
+  { id: 'brun', name: 'Brun', color: 0x3b2a22 },
+  { id: 'noir', name: 'Noir', color: 0x1d1a18 },
+  { id: 'blond', name: 'Blond', color: 0xe2c27a },
+  { id: 'roux', name: 'Roux', color: 0xb85a32 },
+  { id: 'rose', name: 'Rose', color: 0xe089a8 },
+  { id: 'mousse', name: 'Mousse', color: 0x6f9a62 },
+];
+
+export const OUTFITS = [
+  { id: 'mousse', name: 'Tunique mousse', tunic: 0x5b8f6a, pants: 0x3f4d62 },
+  { id: 'cerise', name: 'Pull cerise', tunic: 0xc4515c, pants: 0x4a3340 },
+  { id: 'ciel', name: 'Veste ciel', tunic: 0x5a8fbf, pants: 0x31465c },
+  { id: 'lilas', name: 'Robe lilas', tunic: 0x9a74c4, pants: 0x9a74c4 },
+  { id: 'miel', name: 'Salopette miel', tunic: 0xd7a15a, pants: 0x6a4a32 },
+  { id: 'nuit', name: 'Cape nuit', tunic: 0x3d4a6b, pants: 0x2a3144 },
+];
+
+export const DEFAULT_AVATAR = {
+  hairStyle: 'court',
+  hairColor: 'brun',
+  outfit: 'mousse',
+};
+
+export function normalizeAvatar(avatar = {}) {
+  const hairStyle = HAIR_STYLES.some((item) => item.id === avatar.hairStyle) ? avatar.hairStyle : DEFAULT_AVATAR.hairStyle;
+  const hairColor = HAIR_COLORS.some((item) => item.id === avatar.hairColor) ? avatar.hairColor : DEFAULT_AVATAR.hairColor;
+  const outfit = OUTFITS.some((item) => item.id === avatar.outfit) ? avatar.outfit : DEFAULT_AVATAR.outfit;
+  return { hairStyle, hairColor, outfit };
+}
+
+export function avatarLook(avatar = {}) {
+  const clean = normalizeAvatar(avatar);
+  const hair = HAIR_COLORS.find((item) => item.id === clean.hairColor);
+  const outfit = OUTFITS.find((item) => item.id === clean.outfit);
+  return {
+    ...clean,
+    hair: hair.color,
+    tunic: outfit.tunic,
+    pants: outfit.pants,
+  };
+}
+
 export const MATERIALS = {
   wood: { id: 'wood', name: 'Bois', color: '#d7a15a' },
   stone: { id: 'stone', name: 'Pierre', color: '#b7c0c6' },

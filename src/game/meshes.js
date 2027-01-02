@@ -291,7 +291,80 @@ export function createBush(berries = false) {
   return group;
 }
 
-export function createCharacter({ tunic = 0x5b8f6a, hair = 0x3b2a22, skin = 0xf0c7a4 } = {}) {
+function addHair(group, style, color) {
+  const hairRoot = new THREE.Group();
+  const mat = lambert(color);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), mat);
+  cap.position.set(0, 1.3, -0.02);
+  cap.scale.set(1, 0.72, 1.05);
+  hairRoot.add(cap);
+
+  if (style === 'couettes') {
+    const left = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), mat);
+    const right = left.clone();
+    left.position.set(-0.28, 1.18, -0.02);
+    right.position.set(0.28, 1.18, -0.02);
+    hairRoot.add(left, right);
+  } else if (style === 'long') {
+    const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 4, 8), mat);
+    back.position.set(0, 0.98, -0.16);
+    hairRoot.add(back);
+  } else if (style === 'ebouriffe') {
+    for (const [x, z, ry] of [[-0.12, -0.04, 0.4], [0.1, 0.02, -0.3], [0, -0.12, 0.1], [0.16, -0.1, -0.5]]) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 5), mat);
+      spike.position.set(x, 1.46, z);
+      spike.rotation.z = ry;
+      hairRoot.add(spike);
+    }
+  } else if (style === 'frange') {
+    const bangs = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), mat);
+    bangs.scale.set(1.15, 0.45, 0.7);
+    bangs.position.set(0, 1.28, 0.16);
+    hairRoot.add(bangs);
+  } else if (style === 'chignon') {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mat);
+    bun.position.set(0, 1.5, -0.08);
+    hairRoot.add(bun);
+  }
+
+  hairRoot.traverse((child) => {
+    if (child.isMesh) child.castShadow = true;
+  });
+  group.add(hairRoot);
+  return hairRoot;
+}
+
+function addOutfitExtras(group, outfit, tunic) {
+  if (outfit === 'ciel') {
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 6, 12), lambert(0xf4efe4));
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 0.98;
+    group.add(scarf);
+  } else if (outfit === 'lilas') {
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 0.34, 8), lambert(tunic));
+    skirt.position.y = 0.42;
+    group.add(skirt);
+  } else if (outfit === 'miel') {
+    const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.04), lambert(0x6a4a32));
+    const strapR = strapL.clone();
+    strapL.position.set(-0.12, 0.9, 0.2);
+    strapR.position.set(0.12, 0.9, 0.2);
+    group.add(strapL, strapR);
+  } else if (outfit === 'nuit') {
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.7, 0.06), lambert(0x2c3550));
+    cape.position.set(0, 0.7, -0.24);
+    group.add(cape);
+  }
+}
+
+export function createCharacter({
+  tunic = 0x5b8f6a,
+  hair = 0x3b2a22,
+  skin = 0xf0c7a4,
+  pants = 0x3f4d62,
+  hairStyle = 'court',
+  outfit = 'mousse',
+} = {}) {
   const group = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.42, 4, 8), lambert(tunic));
   body.position.y = 0.72;
@@ -299,9 +372,7 @@ export function createCharacter({ tunic = 0x5b8f6a, hair = 0x3b2a22, skin = 0xf0
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), lambert(skin));
   head.position.y = 1.22;
   head.castShadow = true;
-  const hairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), lambert(hair));
-  hairMesh.position.set(0, 1.3, -0.02);
-  hairMesh.scale.set(1, 0.72, 1.05);
+  const hairMesh = addHair(group, hairStyle, hair);
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), lambert(0x2a2420));
   const eyeR = eyeL.clone();
   eyeL.position.set(-0.08, 1.24, 0.2);
@@ -310,16 +381,18 @@ export function createCharacter({ tunic = 0x5b8f6a, hair = 0x3b2a22, skin = 0xf0
   const armR = armL.clone();
   armL.position.set(-0.36, 0.78, 0);
   armR.position.set(0.36, 0.78, 0);
-  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.22, 3, 6), lambert(0x3f4d62));
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.22, 3, 6), lambert(pants));
   const legR = legL.clone();
   legL.position.set(-0.12, 0.28, 0);
   legR.position.set(0.12, 0.28, 0);
-  group.add(body, head, hairMesh, eyeL, eyeR, armL, armR, legL, legR);
+  group.add(body, head, eyeL, eyeR, armL, armR, legL, legR);
+  addOutfitExtras(group, outfit, tunic);
   group.userData.legs = [legL, legR];
   group.userData.arms = [armL, armR];
   group.userData.body = body;
   group.userData.head = head;
   group.userData.hair = hairMesh;
+  group.userData.hairBaseY = 0;
   group.userData.eyes = [eyeL, eyeR];
   return group;
 }

@@ -15,13 +15,15 @@ import {
   emptyInventory,
   payCost,
   syncHotbar,
+  avatarLook,
+  normalizeAvatar,
 } from './config.js';
 import { createFollowCamera } from './camera.js';
 import { Input } from './input.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createWildlife } from './animals.js';
-import { createGhost, createHighlight } from './meshes.js';
+import { createCharacter, createGhost, createHighlight } from './meshes.js';
 import { clearSave, createNewSave, loadSave, writeSave } from './save.js';
 import { cycleInfo, wrapDayTime } from './daynight.js';
 import { NetworkClient } from '../network/index.js';
@@ -65,12 +67,14 @@ export class Game {
     this.chestOpen = null;
     this.lastSave = 0;
     this.dayTime = wrapDayTime(this.save?.dayTime || 0);
+    this.avatar = normalizeAvatar(this.save?.avatar);
     this.clock = new THREE.Clock();
   }
 
   mount() {
     this.hud = createHud(this.root, {
-      onPlay: (nickname, fresh) => this.start(nickname, fresh),
+      onPlay: (nickname, fresh, avatar) => this.start(nickname, fresh, avatar),
+      onAvatar: (avatar) => this.setAvatar(avatar),
       onToggleCraft: (force) => this.toggleCraft(force),
       onToggleHelp: (open) => this.toggleHelp(open),
       onCraft: (id) => this.craft(id),
@@ -80,8 +84,9 @@ export class Game {
       onChestPut: (id) => this.moveChestItem(id, 1),
       onChestTake: (id) => this.moveChestItem(id, -1),
     });
-    this.hud.showTitle(this.save);
     this.initRenderer();
+    this.initAvatarPreview();
+    this.hud.showTitle(this.save);
     window.addEventListener('resize', () => this.resize());
     this.renderer.setAnimationLoop(() => this.frame());
   }
@@ -101,6 +106,7 @@ export class Game {
     this.world = createWorld(this.scene);
     this.world.setDayNight(cycleInfo(this.dayTime));
     this.player = createPlayer(this.scene, this.world);
+    this.player.applyLook(this.avatar);
     this.follow = createFollowCamera(this.camera);
     this.wildlife = createWildlife(this.scene, this.world);
     this.highlight = createHighlight();
@@ -112,16 +118,50 @@ export class Game {
     this.resize();
   }
 
-  start(nickname, fresh) {
-    const cleanName = nickname || 'Lune';
+  initAvatarPreview() {
+    this.previewScene = new THREE.Scene();
+    this.previewScene.add(new THREE.HemisphereLight(0xf4efe4, 0x6a7a58, 1.15));
+    const key = new THREE.DirectionalLight(0xfff1c8, 0.9);
+    key.position.set(1.4, 2.2, 2.4);
+    this.previewScene.add(key);
+    this.previewCamera = new THREE.PerspectiveCamera(32, 150 / 176, 0.1, 12);
+    this.previewCamera.position.set(0, 1.05, 2.7);
+    this.previewCamera.lookAt(0, 0.85, 0);
+    this.previewRenderer = new THREE.WebGLRenderer({
+      canvas: this.hud.previewCanvas,
+      antialias: true,
+      alpha: true,
+    });
+    this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.previewRenderer.setSize(150, 176, false);
+    this.setAvatar(this.avatar);
+  }
+
+  setAvatar(avatar) {
+    this.avatar = normalizeAvatar(avatar);
+    if (this.previewAvatar) this.previewScene.remove(this.previewAvatar);
+    this.previewAvatar = createCharacter(avatarLook(this.avatar));
+    this.previewScene.add(this.previewAvatar);
+    this.player?.applyLook(this.avatar);
+    if (this.save) {
+      this.save.avatar = this.avatar;
+      writeSave(this.save);
+    }
+  }
+
+  start(nickname, fresh, avatar) {
+    const cleanName = this.save?.nickname || nickname || 'Lune';
+    this.avatar = normalizeAvatar(avatar || this.avatar || this.save?.avatar);
     if (fresh) {
       clearSave();
-      this.save = createNewSave(cleanName);
+      this.save = createNewSave(cleanName, this.avatar);
     } else if (this.save) {
       this.save.nickname = cleanName;
+      this.save.avatar = this.avatar;
     } else {
-      this.save = createNewSave(cleanName);
+      this.save = createNewSave(cleanName, this.avatar);
     }
+    this.player.applyLook(this.avatar);
 
     this.network.startLocal(cleanName);
     this.inventory = { ...emptyInventory(), ...this.save.inventory };
@@ -821,6 +861,7 @@ export class Game {
   persist() {
     if (!this.running || !this.save) return;
     this.save.nickname = this.network.nickname;
+    this.save.avatar = this.avatar;
     this.save.player = {
       x: this.player.state.x,
       z: this.player.state.z,
@@ -964,5 +1005,9 @@ export class Game {
 
     this.input.endFrame();
     this.renderer.render(this.scene, this.camera);
+    if (!this.running && this.previewRenderer && this.previewAvatar) {
+      this.previewAvatar.rotation.y = Math.sin(time * 0.7) * 0.28;
+      this.previewRenderer.render(this.previewScene, this.previewCamera);
+    }
   }
 }
